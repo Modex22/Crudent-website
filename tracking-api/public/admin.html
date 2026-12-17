@@ -11,8 +11,8 @@
   <main class="shell">
     <section class="login-card" id="loginPanel" aria-labelledby="loginTitle">
       <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
-      <p class="eyebrow">PRIVATE ADMIN</p><h1 id="loginTitle">Delivery control</h1>
-      <p class="muted">Sign in to manage order tracking.</p>
+      <p class="eyebrow">PRIVATE ADMIN</p><h1 id="loginTitle">Store admin</h1>
+      <p class="muted">Sign in to manage products and order tracking.</p>
       <form id="loginForm">
         <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
         <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
@@ -24,8 +24,13 @@
     <section id="adminApp" hidden>
       <header class="topbar">
         <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
-        <div><span class="eyebrow">ORDER TRACKING</span><button class="button quiet" id="logoutButton" type="button">Sign out</button></div>
+        <button class="button quiet" id="logoutButton" type="button">Sign out</button>
       </header>
+      <nav class="admin-nav" aria-label="Store admin">
+        <button class="button" type="button" id="trackingTab" aria-controls="trackingWorkspace" aria-pressed="true">Tracking</button>
+        <button class="button" type="button" id="productsTab" aria-controls="productsWorkspace" aria-pressed="false">Products</button>
+      </nav>
+      <div id="trackingWorkspace">
       <div class="toolbar"><div><h1>Delivery control</h1><p class="muted">Manage shipment records and customer updates.</p></div><button class="button primary" id="newButton" type="button">+ New tracking</button></div>
       <div class="layout">
         <aside class="orders-panel" aria-label="Tracking records">
@@ -68,8 +73,54 @@
           </div>
         </section>
       </div>
+      </div>
+      <section id="productsWorkspace" hidden aria-labelledby="productsHeading">
+        <div class="toolbar">
+          <div><h1 id="productsHeading">Products</h1></div>
+          <button class="button primary" id="newProduct" type="button">+ New product</button>
+        </div>
+        <div class="layout">
+          <aside class="orders-panel" aria-label="Catalog products">
+            <label class="search-label" for="productSearch">Search products</label>
+            <input id="productSearch" type="search" placeholder="Product name or URL" autocomplete="off">
+            <p class="muted small" id="productCount" role="status"></p>
+            <div class="record-list" id="productList"></div>
+          </aside>
+          <div class="detail-panel">
+            <div id="productEmpty" class="empty-state"><h2>Select a product</h2><p class="muted">Choose a product to edit or create a new one.</p></div>
+            <form id="productForm" class="form-grid" hidden>
+              <div class="section-heading wide">
+                <h2 id="productTitle">Product details</h2>
+                <span class="status-pill" id="productStatus"></span>
+              </div>
+              <label>Product name<input name="title" required maxlength="160"></label>
+              <label>Product URL handle<input name="handle" required maxlength="100" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="example-product"></label>
+              <label class="wide">Description<textarea name="text" rows="4" maxlength="8000"></textarea></label>
+              <fieldset class="product-block wide">
+                <legend>Photos</legend>
+                <p class="hint muted">The first image is the cover. Upload JPG, PNG, or WebP, up to 5 MB each.</p>
+                <ol class="product-photos" id="productPhotos"></ol>
+                <label class="product-upload">Upload photos<input id="productUpload" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
+              </fieldset>
+              <fieldset class="product-block wide">
+                <legend>Sizes and prices</legend>
+                <p class="hint muted">Enter prices in naira. Leave original price blank for a regular price and stock blank for untracked stock.</p>
+                <div id="productVariants" class="product-variants"></div>
+                <button class="button" id="addProductSize" type="button">+ Add size</button>
+              </fieldset>
+              <div class="product-actions wide">
+                <button class="button" name="action" value="draft" type="submit">Save draft</button>
+                <button class="button primary" name="action" value="publish" type="submit">Publish</button>
+                <button class="button quiet" id="unpublishProduct" type="button" hidden>Unpublish</button>
+                <p class="message" id="productMessage" role="status"></p>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
     </section>
   </main>
+  <script src="/admin/products.js" defer></script>
   <script src="/admin/tracking.js" defer></script>
 </body>
 </html>

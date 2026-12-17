@@ -342,7 +342,9 @@ footer.site-foot { background: var(--black); color: var(--fg); border-top: 1px s
 #menu .drawer-head { gap: 12px; }
 .drawer-menu-logo { display: block; width: 220px; min-width: 0; height: auto; flex: 0 1 220px; }
 #menu .drawer-head .icon-btn { flex-shrink: 0; }
-.drawer-body { flex: 1; overflow-y: auto; padding: 8px 20px; }
+.drawer-body { position: relative; flex: 1; overflow-y: auto; padding: 8px 20px; }
+.drawer-body .music-dock { position: absolute; right: max(16px, env(safe-area-inset-right, 0px)); bottom: max(16px, env(safe-area-inset-bottom, 0px)); }
+.drawer-body .music-dock .np { max-width: calc(100% - 68px); }
 .nav-list { list-style: none; margin: 0; padding: 0; }
 .nav-list button { width: 100%; text-align: left; padding: 20px 0; border-bottom: 1px solid var(--line); font-stretch: 112%; text-transform: uppercase; letter-spacing: .1em; font-size: 15px; }
 .line { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 14px; padding: 18px 0; border-bottom: 1px solid var(--line); }
@@ -401,6 +403,42 @@ footer.site-foot { background: var(--black); color: var(--fg); border-top: 1px s
 .music:not(.is-on) { color: rgba(255,255,255,.55); }
 .music:not(.is-on) .slash { stroke-dashoffset: 0; }
 .music.is-on { animation: ripple 2.4s ease-out infinite; background: rgba(255,255,255,.14); }
+.music.is-on svg { animation: music-record-spin 2.2s linear infinite; transform-origin: 50% 50%; }
+@keyframes music-record-spin { to { transform: rotate(360deg); } }
+.music-active.menu-open .menu-btn::before,
+.music-active.menu-open .menu-btn::after {
+  content: "♪";
+  position: absolute;
+  z-index: 2;
+  color: var(--signal);
+  font-family: Arial, sans-serif !important;
+  font-size: 14px;
+  line-height: 1;
+  pointer-events: none;
+  opacity: 0;
+}
+.music-active.menu-open .menu-btn::before { animation: music-note-left 1.7s ease-out infinite; }
+.music-active.menu-open .menu-btn::after { content: "♫"; animation: music-note-right 1.9s .35s ease-out infinite; }
+@keyframes music-note-left {
+  0% { opacity: 0; transform: translate(12px, 8px) scale(.65) rotate(12deg); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-11px, -19px) scale(1.15) rotate(-18deg); }
+}
+@keyframes music-note-right {
+  0% { opacity: 0; transform: translate(8px, 8px) scale(.65) rotate(-10deg); }
+  18% { opacity: 1; }
+  100% { opacity: 0; transform: translate(22px, -15px) scale(1.1) rotate(20deg); }
+}
+.music-active.menu-open .menu-btn .menu-mark { filter: drop-shadow(0 0 4px var(--signal)) drop-shadow(0 0 10px rgb(226 29 53 / .65)); }
+.menu-music-notes { position: absolute; inset: -12px; z-index: 3; pointer-events: none; overflow: visible; }
+.menu-music-notes i { position: absolute; display: block; color: #fff; font: 700 15px/1 Arial, sans-serif; font-style: normal; opacity: 0; text-shadow: 0 0 4px #fff, 0 0 9px var(--signal); }
+.menu-music-notes i:first-child { left: 0; bottom: 2px; }
+.menu-music-notes i:last-child { right: 0; bottom: 4px; }
+.music-active.menu-open .menu-music-notes i:first-child { animation: music-note-left 1.7s ease-out infinite; }
+.music-active.menu-open .menu-music-notes i:last-child { animation: music-note-right 1.9s .35s ease-out infinite; }
+.menu-btn.music-playing .menu-music-notes i:first-child { animation: music-note-left 1.7s ease-out infinite; }
+.menu-btn.music-playing .menu-music-notes i:last-child { animation: music-note-right 1.9s .35s ease-out infinite; }
+.menu-btn::before, .menu-btn::after { content: none !important; display: none !important; }
 .foot-note { margin-right: 60px; }
 
 /* ---------- motion ---------- */
@@ -455,7 +493,7 @@ footer.site-foot { background: var(--black); color: var(--fg); border-top: 1px s
 /* People who ask their device for less motion get a calmer version, not a dead page:
    no sliding, zooming, blur or grain flicker. Fades and the slow glow stay. */
 @media (prefers-reduced-motion: reduce) {
-  .hero-track, .grain, .card .pic img, .pdp-media img, .hero-logo, .music.is-on { animation: none; }
+  .hero-track, .grain, .card .pic img, .pdp-media img, .hero-logo, .music.is-on, .music.is-on svg { animation: none; }
   .hero-logo-wrap, .hero-cta, .shop-head, .crumb, .card, .pdp-info > *,
   .drawer.on.stagger .line, .drawer.on.stagger .cart-foot, .drawer.on.stagger .nav-list li { animation-name: fade; }
   .card .pic, .pdp-media { animation-name: fade; }
@@ -565,6 +603,15 @@ html.js body[data-view="cart"] main{visibility:hidden;animation:cart-reveal 0s 2
   .cur-logo.link img{transform:rotate(calc(var(--cursor-angle, 0deg) - 10deg)) scale(1.12)}
   .cur-logo.down{border-color:rgba(255,255,255,.55)}
   .cur-logo.down img{transform:rotate(var(--cursor-angle, 0deg)) scale(.8)}
+  .cur-notes { position:absolute; inset:-24px; pointer-events:none; opacity:0; }
+  .cur-notes::before, .cur-notes::after { position:absolute; color:var(--signal); font:16px/1 Arial,sans-serif; opacity:0; }
+  .cur-notes::before { content:"♪"; top:0; right:0; }
+  .cur-notes::after { content:"♫"; bottom:0; left:-2px; }
+  .music-active.menu-open .cur-notes { opacity:1; }
+  .music-active.menu-open .cur-notes::before { animation: music-note-c-one 1.8s ease-out infinite; }
+  .music-active.menu-open .cur-notes::after { animation: music-note-c-two 2s .3s ease-out infinite; }
+  @keyframes music-note-c-one { 0%{opacity:0;transform:translate(0,10px) scale(.6)} 18%{opacity:1} 100%{opacity:0;transform:translate(16px,-22px) scale(1.1)} }
+  @keyframes music-note-c-two { 0%{opacity:0;transform:translate(0,0) scale(.6)} 18%{opacity:1} 100%{opacity:0;transform:translate(-14px,-19px) scale(1.15)} }
 }
 
 /* ================= low stock ================= */

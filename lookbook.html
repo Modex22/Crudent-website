@@ -37,7 +37,7 @@
       <a href="index.html">Home</a>
       <a href="shop.html">Shop all</a>
       <a href="lookbook.html">Lookbook</a>
-    </nav><button class="icon-btn menu-btn" type="button" data-menu="open" aria-label="Open menu" aria-controls="menu"><img class="menu-mark" src="images/crisp-white-c-logo.svg" alt=""></button><button class="icon-btn back-btn" type="button" data-back aria-label="Go back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button></div>
+    </nav><button class="icon-btn menu-btn" type="button" data-menu="open" aria-label="Open menu" aria-controls="menu"><img class="menu-mark" src="images/crisp-white-c-logo.svg" alt=""><span class="menu-music-notes" aria-hidden="true"><i>♪</i><i>♫</i></span></button><button class="icon-btn back-btn" type="button" data-back aria-label="Go back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button></div>
     <a class="brand" href="index.html" aria-label="CRUDENT home"><img src="images/crudent-transparent.svg" alt="CRUDENT"></a>
     <div class="hdr-right"><button class="icon-btn" type="button" data-search="open" aria-label="Search" aria-haspopup="dialog" aria-controls="searchPanel"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button><a class="icon-btn" href="#cart" data-cart="open" aria-label="Cart" aria-haspopup="dialog" aria-controls="cartDrawer"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><span class="badge" id="badge" hidden>0</span></a></div>
   </div>
@@ -52,7 +52,13 @@
     <li style="--i:3"><a href="#cart" data-cart="open">Cart</a></li>
     <li style="--i:4"><a href="contact.html">Contact us</a></li>
     <li style="--i:5"><a href="track.html">Track your order</a></li>
-  </ul></div>
+  </ul>
+      <div class="music-dock" id="musicDock">
+<button type="button" class="music" id="music" aria-pressed="false" aria-label="Turn music on" title="Music" hidden>
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/><path class="slash" d="M4 4l16 16"/></svg>
+</button>
+<div class="np" id="np" aria-live="polite"><span class="np-l">Now playing</span><span class="np-t">TRAPJUMP</span></div></div>
+    </div>
   <div class="menu-tools">
     <a class="menu-account" href="https://crudent.com/account/login"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7" r="3.5"/><path d="M4 21v-2a8 8 0 0 1 16 0v2z"/></svg><span>LOG IN</span></a>
     <div class="menu-region"><span class="menu-country">NIGERIA</span><div class="cur-wrap menu-currency"><label class="sr" for="menuCurSel">Currency</label><select id="menuCurSel"><option value="NGN">NGN &#8358;</option><option value="USD">USD $</option><option value="GBP">GBP &#163;</option><option value="EUR">EUR &#8364;</option><option value="CAD">CAD $</option><option value="GHS">GHS &#8373;</option></select></div></div>
@@ -62,6 +68,8 @@
       <a href="https://www.tiktok.com/" target="_blank" rel="noopener" aria-label="TikTok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.3a4.4 4.4 0 1 1-3.4-4.3M14 3c.5 3.1 2.4 4.9 5.5 5.2"/></svg></a>
     </nav>
   </div>
+
+
 </aside>
 <div class="cart-scrim" id="cartScrim" data-cart="close"></div>
 <aside class="drawer right cart-drawer" id="cartDrawer" role="dialog" aria-modal="true" aria-labelledby="cartTitle" aria-hidden="true"><div class="cd" data-count="0"><div class="cd-head"><h2 id="cartTitle">Cart</h2><button class="icon-btn cd-x" type="button" data-cart="close" aria-label="Close cart"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div><p class="cd-msg" id="cartMsg" role="status" aria-live="polite"></p><div class="cd-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><p>Your cart is empty.</p><a class="btn" href="shop.html" data-cart="close">Shop all</a></div></div></aside>
@@ -77,12 +85,12 @@
   </div>
 </div>
 <main><div class="gutter look"><header class="look-library-head">
-  <div><h1>Lookbook</h1><p id="lookCount" aria-live="polite">18 looks</p></div>
+  <div><h1>Lookbook</h1><p id="lookCount" aria-live="polite">19 looks</p></div>
   <div class="look-filters" role="group" aria-label="Filter looks" data-active="all" hidden>
     <button class="look-filter" type="button" data-filter="all" aria-pressed="true">All</button>
     <button class="look-filter" type="button" data-filter="favorites" aria-pressed="false">Favorites</button>
   </div>
-</header><div class="look-grid" id="lookGrid"><figure class="look-i" style="--i:0;--ar:0.5625"><img src="images/lookbook/lb-img-2958.jpg" alt="Model in a white H8TE couple tee, wide black trousers and red belt" width="1400" height="2489" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:1;--ar:0.5625"><img src="images/lookbook/lb-img-2964.jpg" alt="Model in a white H8TE couple tee and wide black trousers against a white wall" width="1400" height="2489" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:2;--ar:0.5625"><img src="images/lookbook/lb-img-2735.jpg" alt="Model in a pink wig seated on the floor in black platform boots" width="1400" height="2489" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:3;--ar:0.5625"><img src="images/lookbook/lb-img-2737.jpg" alt="Model with a pink wig holding a guitar behind her head" width="1400" height="2489" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:4;--ar:0.5625"><img src="images/lookbook/lb-img-2865.jpg" alt="Model in a black H8TE tee with one hand over the face, holding a guitar" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:5;--ar:0.5625"><img src="images/lookbook/lb-img-2892.jpg" alt="Model in a black H8TE tee with a hand over the mouth" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:6;--ar:0.5625"><img src="images/lookbook/lb-img-2839.jpg" alt="Model in a black H8TE tee playing guitar with head tilted back" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:7;--ar:0.5625"><img src="images/lookbook/lb-img-2925.jpg" alt="Model in a black H8TE tee and studded belt, hands in pockets" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:8;--ar:0.5625"><img src="images/lookbook/lb-img-2930.jpg" alt="Model in a black H8TE tee leaning on a guitar with a hand over the face" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:9;--ar:0.5625"><img src="images/lookbook/lb-img-2904.jpg" alt="Model in a black H8TE tee throwing rock hands" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:10;--ar:0.5625"><img src="images/lookbook/lb-card-a.jpg" alt="Styling study no. 01, look 02: white H8TE tee, Delena Reigns bottoms, cowboy heels" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:11;--ar:0.5625"><img src="images/lookbook/lb-card-b.jpg" alt="Styling study no. 01, look 01: red and black H8TE tee, Positioned Famous bottoms, Balenciaga boots" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:12;--ar:0.5625"><img src="images/lookbook/lb-card-c.jpg" alt="Styling study no. 01, look 03: black and pink, spikes and mesh" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:13;--ar:1.0120"><img src="images/lookbook/lb-card-d.jpg" alt="Red graphic artwork" width="1179" height="1165" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:14;--ar:0.5625"><img src="images/lookbook/lb-img-2722.jpg" alt="Close-up of the black and white H8TE tees with the Crudent neck labels" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:15;--ar:0.5625"><img src="images/lookbook/lb-guitar-kneel.jpg" alt="Model in a black graphic tee kneeling with a guitar" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:16;--ar:0.5625"><img src="images/lookbook/lb-card-e.jpg" alt="Styling study no. 01, look 04: black and red, studs and mesh" width="1400" height="2489" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:17;--ar:1.0000"><img src="images/lookbook/lb-card-f.jpg" alt="h8te artwork: portrait of a model looking over her shoulder" width="1170" height="1170" loading="lazy" draggable="false"></figure></div></div><p class="look-empty" id="lookEmpty" hidden></p></main>
+</header><div class="look-grid" id="lookGrid"><figure class="look-i" style="--i:0;--ar:1"><img src="images/lookbook/gallery-01.jpg" alt="Crudent lookbook photo 1" width="1400" height="1400" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:1;--ar:1"><img src="images/lookbook/gallery-02.jpg" alt="Crudent lookbook photo 2" width="1400" height="1400" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:2;--ar:1"><img src="images/lookbook/gallery-03.jpg" alt="Crudent lookbook photo 3" width="1400" height="1400" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:3;--ar:1"><img src="images/lookbook/gallery-04.jpg" alt="Crudent lookbook photo 4" width="1400" height="1400" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:4;--ar:1"><img src="images/lookbook/gallery-05.jpg" alt="Crudent lookbook photo 5" width="1400" height="1400" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:5;--ar:1"><img src="images/lookbook/gallery-06.jpg" alt="Crudent lookbook photo 6" width="1400" height="1400" loading="eager" draggable="false"></figure><figure class="look-i" style="--i:6;--ar:1"><img src="images/lookbook/gallery-07.jpg" alt="Crudent lookbook photo 7" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:7;--ar:1"><img src="images/lookbook/gallery-08.jpg" alt="Crudent lookbook photo 8" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:8;--ar:1"><img src="images/lookbook/gallery-09.jpg" alt="Crudent lookbook photo 9" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:9;--ar:1"><img src="images/lookbook/gallery-10.jpg" alt="Crudent lookbook photo 10" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:10;--ar:1"><img src="images/lookbook/gallery-11.jpg" alt="Crudent lookbook photo 11" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:11;--ar:1"><img src="images/lookbook/gallery-12.jpg" alt="Crudent lookbook photo 12" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:12;--ar:1"><img src="images/lookbook/gallery-13.jpg" alt="Crudent lookbook photo 13" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:13;--ar:1"><img src="images/lookbook/gallery-14.jpg" alt="Crudent lookbook photo 14" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:14;--ar:1"><img src="images/lookbook/gallery-15.jpg" alt="Crudent lookbook photo 15" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:15;--ar:1"><img src="images/lookbook/gallery-16.jpg" alt="Crudent lookbook photo 16" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:16;--ar:1"><img src="images/lookbook/gallery-17.jpg" alt="Crudent lookbook photo 17" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:17;--ar:1"><img src="images/lookbook/gallery-18.jpg" alt="Crudent lookbook photo 18" width="1400" height="1400" loading="lazy" draggable="false"></figure><figure class="look-i" style="--i:18;--ar:1"><img src="images/lookbook/gallery-19.jpg" alt="Crudent lookbook photo 19" width="1400" height="1400" loading="lazy" draggable="false"></figure></div></div><p class="look-empty" id="lookEmpty" hidden></p></main>
 <footer class="site-foot">
 <div class="foot-news gutter">
   <h2>stay in the loop</h2>
@@ -105,21 +113,17 @@
 <div class="foot-credit gutter"><div class="foot-credit-in">
   <span class="choja-tag modex-credit" aria-label="Powered by Modex"><span class="modex-label">powered by</span><img class="modex-logo" src="images/modex.svg" alt="Modex"></span>
 </div></div></footer>
-<audio id="bgm" src="media/bad-v2.mp3" loop preload="none"></audio>
-<div class="music-dock" id="musicDock">
-<div class="np" id="np" aria-live="polite"><span class="np-l">Now playing</span><span class="np-t">Bad</span></div>
-<button type="button" class="music" id="music" aria-pressed="false" aria-label="Turn music on" title="Music" hidden>
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/><path class="slash" d="M4 4l16 16"/></svg>
-</button></div>
-<div class="cur-logo" id="curLogo" aria-hidden="true"><img src="images/crisp-white-c-logo.svg" alt=""></div>
+<audio id="bgm" src="media/gxthestallion%20-%20TRAPJUMP.mp3" autoplay loop preload="auto"></audio>
+
+<div class="cur-logo" id="curLogo" aria-hidden="true"><img src="images/crisp-white-c-logo.svg" alt=""><span class="cur-notes" aria-hidden="true"></span></div>
 <script>document.getElementById("yr").textContent="2027"</script>
-<script src="js/config.js"></script>
+<script src="js/config.js?v=product-cms"></script>
 <script src="api/products.js?v=20261217-product-cutouts"></script>
 <script src="js/lock.js"></script>
 <script src="js/settings.js" defer></script>
 <script src="js/extras.js" defer></script>
 <script src="js/customize.js" defer></script>
-<script src="js/theme.js?v=look-library" defer></script>
+<script src="js/theme.js?v=product-cms" defer></script>
 
 
 

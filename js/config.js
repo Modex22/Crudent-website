@@ -13,6 +13,9 @@ window.H8_CONFIG = {
 /* Public URL of the separately deployed Railway tracking API. Keep this blank when the API shares this site's origin. */
 window.CRUDENT_TRACKING_API_BASE = '';
 
+/* Enable with the catalog service's public HTTPS origin after checkout uses the same catalog. */
+window.CRUDENT_CATALOG_API_BASE = '';
+
 
 
 /* Product photos: ask Shopify's CDN for a 1000px copy instead of the original upload (2-8 MB each). Runs whenever the product list is set, so every page benefits. */

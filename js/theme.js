@@ -72,18 +72,20 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 /* ============ music ============ */
 const bgm = $("#bgm"), musicBtn = $("#music"), musicDock = $("#musicDock");
 const MUSIC_VOLUME = 0.55;
-/* Plays on every load. Only a switch-off made during this visit is remembered. */
+/* The storefront requests playback on every page load. Browsers that block
+   unmuted autoplay are handled by the first user gesture below. */
 let wantMusic = true;
-try { wantMusic = sessionStorage.getItem("h8-music") !== "off"; } catch (e) {}
-/* Lighter first load: the track is fetched once the page has settled. On data saver or after switching music off, the button shows right away and the file loads on tap. */
-bgm.preload = "none";
-{ const warm = () => { if (!bgm.paused || window.H8_LOCKED) return; if (!wantMusic || (navigator.connection && navigator.connection.saveData)) { musicBtn.hidden = false; return; } bgm.preload = "auto"; try { bgm.load(); } catch (e) {} };
-  if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 5000 }); else setTimeout(warm, 3000); }
+bgm.autoplay = true;
+bgm.preload = "auto";
+try { bgm.load(); } catch (e) {}
 
 function paintMusic() {
   const on = !bgm.paused;
+  const menuButton = $(".menu-btn");
   musicBtn.classList.toggle("is-on", on);
   musicDock.classList.toggle("is-playing", on);
+  document.documentElement.classList.toggle("music-active", on);
+  if (menuButton) menuButton.classList.toggle("music-playing", on);
   musicBtn.setAttribute("aria-pressed", String(on));
   musicBtn.setAttribute("aria-label", on ? "Turn music off" : "Turn music on");
 }
@@ -108,6 +110,9 @@ bgm.addEventListener("error", () => { musicBtn.hidden = true; musicDock.classLis
 bgm.addEventListener("pause", paintMusic);
 bgm.addEventListener("play", paintMusic);
 if (bgm.readyState >= 1) musicBtn.hidden = false;
+/* The control belongs to the menu, so show it as soon as a track is configured;
+   the error handler above still removes it if the asset cannot be loaded. */
+if (bgm.getAttribute("src")) musicBtn.hidden = false;
 
 musicBtn.addEventListener("click", () => {
   if (bgm.paused) {
@@ -115,11 +120,10 @@ musicBtn.addEventListener("click", () => {
   } else {
     wantMusic = false; stopMusic();
   }
-  try { sessionStorage.setItem("h8-music", wantMusic ? "on" : "off"); } catch (e) {}
 });
 
-/* Start as soon as the page has fully loaded. If the browser refuses sound before any touch (iOS Safari and Chrome
-   both can), the very first tap, click or key press anywhere on the page starts it instead. */
+/* Start as soon as the page is ready. If the browser refuses sound before any
+   touch, the first tap, click or key press starts it instead. */
 const GESTURES = ["pointerup", "touchend", "click", "keydown"];
 function armFirstGesture() {
   const arm = e => {
@@ -133,7 +137,8 @@ function beginMusic() {
   if (!wantMusic) return;
   startMusic().then(ok => { if (!ok) armFirstGesture(); });
 }
-if (document.readyState === "complete") beginMusic(); else window.addEventListener("load", beginMusic, { once: true });
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", beginMusic, { once: true });
+else beginMusic();
 
 /* pause when the tab is hidden, resume when it comes back */
 document.addEventListener("visibilitychange", () => {
@@ -145,11 +150,12 @@ document.addEventListener("visibilitychange", () => {
 
 /* ---- music keeps its place on full page loads (soft navigation below keeps it playing without any break) ---- */
 try {
-  const pos = +sessionStorage.getItem("h8-pos") || 0;
+  const positionKey = "h8-pos:" + bgm.getAttribute("src");
+  const pos = +sessionStorage.getItem(positionKey) || 0;
   const seek = () => { if (pos > 0 && pos < (bgm.duration || 1e9) - 1) bgm.currentTime = pos; };
   if (bgm.readyState >= 1) seek(); else bgm.addEventListener("loadedmetadata", seek, { once: true });
   let last = 0;
-  const save = () => { try { sessionStorage.setItem("h8-pos", bgm.currentTime); } catch (e) {} };
+  const save = () => { try { sessionStorage.setItem(positionKey, bgm.currentTime); } catch (e) {} };
   bgm.addEventListener("timeupdate", () => { if (Date.now() - last > 1000) { last = Date.now(); save(); } });
   addEventListener("pagehide", save);
 } catch (e) {}
@@ -158,6 +164,7 @@ try {
 const menuEl = $("#menu"), scrimEl = $("#scrim");
 function setMenu(open) {
   menuEl.classList.toggle("on", open); menuEl.classList.toggle("stagger", open);
+  document.documentElement.classList.toggle("menu-open", open);
   menuEl.setAttribute("aria-hidden", String(!open)); scrimEl.classList.toggle("on", open);
   const mark = $(".menu-btn .menu-mark");
   if (mark && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -176,6 +183,10 @@ document.addEventListener("click", e => {
   if (prior) { try { if (new URL(prior).origin === location.origin && history.length > 1) { history.back(); return; } } catch (e) {} }
   location.href = "index.html";
 });
+const catalogBase = window.CRUDENT_CATALOG_API_BASE;
+
+/* Wait for the catalog before initializing code that indexes product and variant IDs. */
+function initStorefrontCommerce(catalogUnavailable = false) {
 document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (cartIsOpen()) closeCart(); else if (menuEl.classList.contains("on")) setMenu(false); });
 
 /* ---- cart: a drawer that slides over whatever page you are on ----
@@ -203,7 +214,7 @@ let CART = [];
 function loadCart() {
   try { CART = (JSON.parse(localStorage.getItem(CART_KEY) || "[]") || []).filter(l => l && VAR[l.id] && l.q > 0); } catch (e) { CART = []; }
 }
-function saveCart() { try { localStorage.setItem(CART_KEY, JSON.stringify(CART)); } catch (e) {} }
+function saveCart() { if (!catalogUnavailable) try { localStorage.setItem(CART_KEY, JSON.stringify(CART)); } catch (e) {} }
 const maxFor = id => { const e = VAR[id]; return e && e.v.s !== null && e.v.s !== undefined ? Math.max(0, e.v.s) : 0; };   /* 0 = no limit */
 function trimCartToStock() {                              /* drop lines that sold out and cap the rest at what is left */
   CART = CART.filter(l => { const e = VAR[l.id]; return e && !(e.v.s !== null && e.v.s !== undefined && e.v.s <= 0); });
@@ -576,7 +587,8 @@ function showGone() {
   const box = $(".pdp"); if (!box) return;
   document.title = "Product unavailable | Crudent";
   const robots = document.createElement("meta"); robots.name = "robots"; robots.content = "noindex"; document.head.appendChild(robots);
-  box.innerHTML = '<div class="pdp-gone"><h1>This product isn\u2019t available</h1><p>It may have been removed from the shop.</p><a class="btn" href="shop.html">Back to the shop</a></div>';
+  const note = catalogUnavailable ? 'We couldn’t load the catalog. Please refresh and try again.' : 'It may have been removed from the shop.';
+  box.innerHTML = '<div class="pdp-gone"><h1>This product isn\u2019t available</h1><p>' + note + '</p><a class="btn" href="shop.html">Back to the shop</a></div>';
 }
 /* product.html is one shared page for every product added in the admin. On a full page load its own inline script fills it in from ?handle=,
    but clicking a shop card swaps only <main> and never runs page scripts, so the page would keep showing the first product built into it.
@@ -609,7 +621,7 @@ function initProduct() {
   /* H8_PRODUCTS is an array whenever the product list loaded (even an empty one); if it did not load at all we leave the page as it is */
   const wantHandle = new URLSearchParams(location.search).get("handle") || form.dataset.handle;
   if (Array.isArray(window.H8_PRODUCTS) && !PRODS.some(p => p.handle === wantHandle)) { showGone(); return; }
-  if (form.dataset.handle !== wantHandle) fillProductPage(form, PRODS.find(p => p.handle === wantHandle));   /* opened by clicking a card: the shared page still holds the first product */
+  if (catalogBase || form.dataset.handle !== wantHandle) fillProductPage(form, PRODS.find(p => p.handle === wantHandle));
   let qty = 1;
   /* every variant (options, price, stock) comes from assets/products.js; the shopper picks one value per option row */
   const prod = PRODS.find(p => p.handle === form.dataset.handle);
@@ -1073,7 +1085,10 @@ function initNewRelease() {
   const rail = $("#newReleaseRail");
   if (!rail || !Array.isArray(window.H8_PRODUCTS)) return;
   const items = PRODS.slice(0, 5);
-  if (!items.length) { rail.innerHTML = '<p class="new-release-empty">New pieces are on the way.</p>'; return; }
+  if (!items.length) {
+    rail.innerHTML = '<p class="new-release-empty">' + (catalogUnavailable ? 'The catalog is temporarily unavailable.' : 'New pieces are on the way.') + '</p>';
+    return;
+  }
   rail.innerHTML = items.map((p, i) => '<a class="new-release-card" href="' + esc(p.url) + '" style="--release-i:' + i + '"><span class="new-release-image"><img src="' + esc(p.images[0] || '') + '" alt="' + esc(p.title) + '" width="800" height="800" loading="' + (i < 3 ? 'eager' : 'lazy') + '"' + (i === 0 ? ' fetchpriority="high"' : '') + '></span><span class="new-release-info"><span class="new-release-name">' + esc(p.title) + '</span><span class="new-release-price" data-cents="' + p.pmin + '">' + money(p.pmin) + '</span>' + (p.sale && p.wmin ? '<s class="new-release-was" data-cents="' + p.wmin + '">' + money(p.wmin) + '</s>' : '') + '</span></a>').join('');
   const cards = $$('.new-release-card', rail);
   const markCenter = () => {
@@ -1213,7 +1228,9 @@ function initShop() {
   const head = $(".shop-head"), grid = $("main .grid"); if (!head || !grid || !Array.isArray(window.H8_PRODUCTS)) return;
   const q = (new URLSearchParams(location.search).get("q") || "").trim();
   const items = q ? searchProducts(q) : PRODS;
-  grid.innerHTML = items.length ? items.map(cardHTML).join("") : '<p class="shop-empty">' + (q ? 'No products found. Try another search.' : 'New products are on the way.') + '</p>';
+  const empty = catalogUnavailable ? 'We couldn’t load products. Please refresh and try again.' :
+    q ? 'No products found. Try another search.' : 'New products are on the way.';
+  grid.innerHTML = items.length ? items.map(cardHTML).join("") : '<p class="shop-empty">' + empty + '</p>';
   const h = $("h1", head); if (h) h.textContent = q ? 'search results for “' + q + '”' : 'shop all';
   const c = $(".count", head); if (c) c.textContent = items.length + (items.length === 1 ? " product" : " products");
   const more = $("main .soon"); if (more) more.hidden = !!q;
@@ -1876,7 +1893,7 @@ if (location.hash === "#cart") setTimeout(openCart, 60);
 /* ---- live stock: /api/stock = starting stock minus what has been paid for. If it can't be reached the numbers in products.js are used ---- */
 let stockAt = Date.now();   /* the product list that arrived with this page already carries live stock, so the first check is skipped */
 async function loadStock() {
-  if (CFG.limitToStock === false) return;
+  if (catalogBase || CFG.limitToStock === false) return;
   /* stock is re-checked at most once every 45 s while browsing (page changes are free), and always fresh on the checkout page; the server checks stock again when the order is paid */
   if (Date.now() - stockAt < 45000 && !/checkout\.html$/i.test(location.pathname)) return;
   stockAt = Date.now();
@@ -1889,6 +1906,31 @@ async function loadStock() {
   } catch (e) {}
 }
 loadStock();
+}
+
+async function bootCatalog() {
+  let unavailable = false;
+  try {
+    const response = await fetch(new URL('/api/catalog/products', catalogBase), {
+      cache: 'no-store', signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) throw new Error('Catalog request failed');
+    const { products } = await response.json();
+    if (!Array.isArray(products)) throw new Error('Catalog response is invalid');
+    products.forEach(product => {
+      product.images = product.images.map(src => src.startsWith('/api/catalog/images/') ? new URL(src, catalogBase).href : src);
+    });
+    window.H8_PRODUCTS = products;
+  } catch (error) {
+    console.warn('Could not load the CRUDENT catalog:', error);
+    window.H8_PRODUCTS = [];
+    unavailable = true;
+  }
+  initStorefrontCommerce(unavailable);
+}
+
+if (catalogBase) bootCatalog();
+else initStorefrontCommerce();
 
 
 /* "made by Choja": the dot on the j hops every 5 to 7 seconds (styles in theme.css; also used on the closed screen) */

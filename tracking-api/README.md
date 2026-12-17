@@ -57,3 +57,18 @@ await fetch(`${process.env.TRACKING_SERVICE_URL}/api/internal/orders/sync`, {
 - Resend send attempts are stored as sent/failed; webhook events update them to delivered/bounced/failed/complained. Failed or bounced attempts can be retried in the admin.
 - Location is manual. Optional coordinates produce a link to OpenStreetMap; there is no live GPS.
 - Never put API keys, password hashes, or session secrets in storefront JavaScript or commit them to Git.
+
+## Product CMS
+
+The existing `/admin/tracking` login also opens the **Products** tab. On startup, the service creates the catalog tables and imports the bundled 34 products once by handle. It keeps their existing links, photos, variant IDs, prices, and stock values. Restarts preserve edits and unpublished state.
+
+- **Save draft** saves changes privately. **Publish** updates the public catalog. **Unpublish** retains the saved draft and hides the product from the catalog feed.
+- Set `APP_URL` to the storefront origin so existing photo paths preview in admin. New JPG, PNG, and WebP uploads are stored in PostgreSQL (up to 5 MB each), so they survive redeploys with the rest of the catalog. Uploaded files have public, unlisted URLs for storefront use. Back up the database to preserve both products and uploads.
+- Confirm the existing 34 products appear in admin. Save a draft and check that its changes are absent from `GET /api/catalog/products` until you publish. An unpublished test product can be kept as a draft.
+
+### Connect the storefront and checkout
+
+1. Deploy the updated `/tracking-api` service and set `CORS_ORIGINS` to the exact storefront origin(s).
+2. Connect the actual checkout server to the authoritative catalog before switching the storefront. `GET https://<service>/api/catalog/products` returns only published products. Match cart line IDs to `variants[].id`, use `p` as the selling price in kobo, and check `en` and `s` (null means untracked). Use server-side availability checks and atomic stock reservation/deduction in the authoritative inventory database. The existing `/api/checkout` implementation and order database are outside this checkout, so the CMS does not reserve stock or change what Paystack charges on its own.
+3. In a preview of the storefront, set `window.CRUDENT_CATALOG_API_BASE` in `js/config.js` to the tracking/catalog service's HTTPS origin. Check Shop All, a product page, search, New Release, and checkout with a test product. Confirm new photos load and an updated price matches the server-side payment amount.
+4. Once checkout is aligned, deploy the storefront with the catalog URL configured. Leaving the URL blank uses the current bundled catalog. With the CMS enabled, visitors load the published catalog at page startup and the legacy stock poll is disabled.

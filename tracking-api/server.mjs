@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mountCatalog, setupCatalog } from './catalog.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -152,6 +153,7 @@ async function start() {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
   if (!ADMIN_EMAIL || !process.env.ADMIN_PASSWORD_HASH || SESSION_SECRET.length < 32) throw new Error('Set ADMIN_EMAIL, ADMIN_PASSWORD_HASH, and a SESSION_SECRET with at least 32 characters.');
   await pool.query(await readFile(path.join(__dirname, 'schema.sql'), 'utf8'));
+  await setupCatalog(pool);
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -159,7 +161,10 @@ async function start() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
-    if (req.path.startsWith('/admin/')) res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
+    if (req.path.startsWith('/admin/')) {
+      const images = /^https?:\/\/[^\s;]+$/.test(APP_URL) ? "img-src 'self' data: " + new URL(APP_URL).origin : "img-src 'self' data:";
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; " + images + "; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
+    }
     const origin = req.get('origin');
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
     const serviceOrigin=(process.env.SERVICE_ORIGIN||'').replace(/\/$/,'') || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
@@ -199,6 +204,7 @@ async function start() {
     } catch (e) { next(httpError(400, 'Webhook signature could not be verified.')); }
   });
   app.use(express.json({ limit: '1mb' }));
+  mountCatalog(app, pool, publicAdmin, APP_URL);
 
   app.post('/api/admin/login', (req, res, next) => rateLimit(req, res, next, 'login', 8, 60), async (req, res, next) => {
     try {

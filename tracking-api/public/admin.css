@@ -2,3 +2,31 @@
 
 /* Owner request: use Anton throughout the tracking admin. */
 html, body, body * { font-family: 'Anton', sans-serif !important; }
+
+.admin-nav { display: flex; gap: 8px; margin-block-start: 14px; flex-wrap: wrap; }
+.admin-nav .button, #productsWorkspace .button { min-height: 44px; }
+.admin-nav [aria-pressed="true"] { border-color: var(--red); color: #ff7886; }
+#productSearch, .product-block input:not([type="checkbox"]) {
+  width: 100%; min-width: 0; min-height: 46px; padding: 10px;
+  border: 1px solid #3b3b3b; border-radius: 0; background: #090909; color: var(--ink);
+}
+#productsWorkspace :focus-visible, .admin-nav :focus-visible { outline: 2px solid #ff7886; outline-offset: 2px; }
+#productsWorkspace .toolbar { flex-wrap: wrap; }
+#productsWorkspace .detail-panel { min-width: 0; }
+#productsWorkspace button:disabled { cursor: default; opacity: .45; }
+.product-block { min-inline-size: 0; margin: 0; padding: 14px; border: 1px solid var(--line); }
+.product-block legend { padding-inline: 6px; font-weight: 700; }
+.product-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr)); gap: 10px; list-style: none; padding: 0; }
+.product-photo { min-width: 0; padding: 8px; border: 1px solid var(--line); }
+.product-photo img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; margin-block-end: 6px; background: var(--bg); }
+.photo-controls { display: flex; flex-wrap: wrap; gap: 4px; margin-block-start: 6px; }
+.photo-controls .button { min-width: 44px; padding-inline: 7px; }
+.product-upload, .product-variant label { display: grid; gap: 6px; font-size: 12px; }
+.product-variants { display: grid; gap: 10px; margin-block: 14px; }
+.product-variant { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 10px; border: 1px solid var(--line); }
+.product-variant input[type="checkbox"] { width: 28px; height: 44px; margin: 0; accent-color: var(--red); }
+.product-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.product-actions .message { flex-basis: 100%; }
+@media (min-width: 1100px) {
+  .product-variant { grid-template-columns: 1fr 1.2fr 1.2fr .8fr auto auto; }
+}
