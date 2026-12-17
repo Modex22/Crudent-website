@@ -1,0 +1,18 @@
+{
+  "notice": {
+    "top": 0,
+    "height": 61
+  },
+  "header": {
+    "top": 61,
+    "height": 88
+  },
+  "hero": {
+    "top": 149,
+    "height": 810
+  },
+  "footer": {
+    "top": 959,
+    "height": 345
+  }
+}

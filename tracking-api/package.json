@@ -1,0 +1,17 @@
+{
+  "name": "crudent-tracking-api",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs",
+    "admin:hash": "node hash-password.mjs"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "pg": "^8.16.3",
+    "resend": "^6.0.2",
+    "svix": "^1.76.1"
+  }
+}

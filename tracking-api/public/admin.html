@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">
+  <meta name="theme-color" content="#080808"><title>CRUDENT · Tracking admin</title>
+  <link rel="stylesheet" href="/admin/tracking.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="login-card" id="loginPanel" aria-labelledby="loginTitle">
+      <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
+      <p class="eyebrow">PRIVATE ADMIN</p><h1 id="loginTitle">Delivery control</h1>
+      <p class="muted">Sign in to manage order tracking.</p>
+      <form id="loginForm">
+        <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
+        <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
+        <button class="button primary" type="submit">Sign in</button>
+        <p class="message" id="loginMessage" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section id="adminApp" hidden>
+      <header class="topbar">
+        <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
+        <div><span class="eyebrow">ORDER TRACKING</span><button class="button quiet" id="logoutButton" type="button">Sign out</button></div>
+      </header>
+      <div class="toolbar"><div><h1>Delivery control</h1><p class="muted">Manage shipment records and customer updates.</p></div><button class="button primary" id="newButton" type="button">+ New tracking</button></div>
+      <div class="layout">
+        <aside class="orders-panel" aria-label="Tracking records">
+          <label class="search-label" for="searchInput">Search orders</label><input id="searchInput" type="search" placeholder="Order, tracking number, email" autocomplete="off">
+          <p class="muted small" id="recordCount"></p><div class="record-list" id="recordList" aria-live="polite"></div>
+        </aside>
+        <section class="detail-panel" id="detailPanel">
+          <div class="empty-state" id="emptyState"><span class="empty-mark">C</span><h2>Select a shipment</h2><p class="muted">Choose a tracking record, or create one for a paid order.</p></div>
+          <div id="createPanel" hidden>
+            <div class="section-heading"><div><p class="eyebrow">NEW SHIPMENT</p><h2>Create tracking record</h2></div><button class="button quiet" type="button" data-close-create>Cancel</button></div>
+            <p class="callout">This workspace has no connection to the live checkout database yet. Enter the paid order details below; the record is linked by order number.</p>
+            <form id="createForm" class="form-grid">
+              <label>Order number<input name="orderReference" required maxlength="120" autocomplete="off"></label>
+              <label>Customer email<input name="customerEmail" type="email" required maxlength="254" autocomplete="email"></label>
+              <label>Customer name<input name="customerName" maxlength="140" autocomplete="name"></label>
+              <label>Order date<input name="orderDate" type="date"></label>
+              <label>Delivery provider<select name="provider"><option>Other</option><option>Uber</option><option>Independent Dispatch Rider</option><option>GIG Logistics</option><option>DHL</option><option>FedEx</option></select></label>
+              <label class="wide">Products ordered <span class="hint">One product per line</span><textarea name="products" rows="3" placeholder="CRUDENT logo tee&#10;Black hoodie"></textarea></label>
+              <label class="check wide"><input name="notify" type="checkbox" checked> Email the customer their tracking number</label>
+              <div class="wide"><button class="button primary" type="submit">Create tracking</button><p class="message" id="createMessage" role="status" aria-live="polite"></p></div>
+            </form>
+          </div>
+          <div id="recordPanel" hidden>
+            <div class="section-heading"><div><p class="eyebrow">SHIPMENT DETAILS</p><h2 id="recordTitle"></h2></div><div class="heading-actions"><button class="button primary" id="generateTracking" type="button" hidden>Generate tracking number</button><span class="status-pill" id="statusPill"></span></div></div>
+            <div class="summary" id="summary"></div>
+            <form id="updateForm" class="form-grid update-form">
+              <label>Status<select name="status" id="statusSelect"></select></label>
+              <label>Delivery provider<select name="provider" id="providerSelect"></select></label>
+              <label>Rider name<input name="riderName" maxlength="140"></label>
+              <label>Rider phone<input name="riderPhone" type="tel" maxlength="50"></label>
+              <label class="wide">Current location<input name="location" maxlength="240" placeholder="Manually entered, e.g. Ikeja, Lagos"></label>
+              <label>Estimated delivery<input name="estimatedDelivery" type="date"></label>
+              <label>Map latitude <span class="hint">Optional coordinates</span><input name="latitude" type="number" min="-90" max="90" step="any"></label>
+              <label>Map longitude<input name="longitude" type="number" min="-180" max="180" step="any"></label>
+              <label class="wide">Delivery note<textarea name="note" rows="3" maxlength="1200"></textarea></label>
+              <label class="check wide"><input name="notify" type="checkbox" checked> Notify customer by email</label>
+              <div class="wide"><button class="button primary" type="submit">Publish tracking update</button><p class="message" id="updateMessage" role="status" aria-live="polite"></p></div>
+            </form>
+            <div class="history-grid"><section><h3>Tracking history</h3><ol class="timeline" id="historyList"></ol></section><section><h3>Customer email history</h3><div class="mail-list" id="mailList"></div></section></div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+  <script src="/admin/tracking.js" defer></script>
+</body>
+</html>

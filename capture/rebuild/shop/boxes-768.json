@@ -1,0 +1,18 @@
+{
+  "notice": {
+    "top": 0,
+    "height": 54
+  },
+  "header": {
+    "top": 54,
+    "height": 88
+  },
+  "listing": {
+    "top": 142,
+    "height": 2491
+  },
+  "footer": {
+    "top": 2633,
+    "height": 345
+  }
+}

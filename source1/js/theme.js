@@ -1,0 +1,1631 @@
+/* h(8)te theme */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+/* ============ load-in motion ============
+   The entrance animations for everything that is on screen when the page opens are plain CSS (see the end of theme.css).
+   This block handles what is further down the page, so it eases in when you scroll to it instead of finishing unseen:
+     REVEAL  - elements hidden by CSS until they reach the screen, then eased in one after another
+     WAIT    - tiles that already have their own entrance keyframes: those that start off-screen are paused until visible
+     images  - lookbook photos fade in once they have really loaded
+   It sits at the top of the file on purpose, so a script error further down can never leave anything hidden.
+   If this block did not start within 6s (inline snippet in each page <head>) the CSS shows everything normally. */
+(function motion() {
+  const root = document.documentElement;
+  if (root.classList.contains("rv-fail")) return;
+  if (!("IntersectionObserver" in window) || !("MutationObserver" in window)) { root.classList.add("rv-fail"); return; }
+  root.classList.add("rv-on");
+
+  const REVEAL = ".site-foot .foot-news h2, .site-foot .news-field, .site-foot .foot-row > *, .reveal";
+  const WAIT = ".card, .look-i, .pdp-media, .pdp-info > *, .acc-item";
+  const STAGGER = ".card, .look-i";                       /* restart their stagger from the first one that appears together */
+  const inOrder = (a, b) => (a.target.compareDocumentPosition(b.target) & 4 ? -1 : 1);
+
+  /* reveal on scroll */
+  const rio = new IntersectionObserver(es => {
+    es.filter(e => e.isIntersecting).sort(inOrder).forEach((e, k) => {
+      const el = e.target; rio.unobserve(el);
+      el.style.setProperty("--rv-d", k * 90 + "ms");
+      el.classList.add("rv-in");
+      setTimeout(() => el.classList.add("rv-done"), k * 90 + 3200);   /* hands the element's own transitions back */
+    });
+  }, { threshold: 0 });
+
+  /* un-pause tiles when they reach the screen */
+  const wio = new IntersectionObserver(es => {
+    es.filter(e => e.isIntersecting).sort(inOrder).forEach((e, k) => {
+      const el = e.target; wio.unobserve(el);
+      if (el.matches(STAGGER)) el.style.setProperty("--i", k);
+      el.classList.remove("rv-wait");
+    });
+  }, { threshold: 0 });
+
+  const seen = new WeakSet();
+  function adopt(scope) {
+    const hits = (sel) => {
+      const out = scope.matches && scope.matches(sel) ? [scope] : [];
+      return out.concat([...scope.querySelectorAll(sel)]);
+    };
+    hits(REVEAL).forEach(el => { if (!seen.has(el)) { seen.add(el); rio.observe(el); } });
+    hits(".gal-s img").forEach(im => { if (im.complete) im.classList.add("img-ld"); });
+    const vh = innerHeight;
+    hits(WAIT).forEach(el => {
+      if (seen.has(el)) return; seen.add(el);
+      if (el.getBoundingClientRect().top <= vh * 0.96) return;   /* already on screen: its CSS animation plays right away */
+      el.classList.add("rv-wait"); wio.observe(el);
+    });
+  }
+  adopt(document);
+  /* content that is added later: product tiles built for search results, lookbook photos, the next page after a soft navigation */
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) adopt(n); })))
+    .observe(document.querySelector("main") || document.body, { childList: true, subtree: true });
+
+  /* photos: fade in after they have really loaded (load events don't bubble, so listen while capturing) */
+  const galLoaded = e => { if (e.target && e.target.matches && e.target.matches(".gal-s img")) e.target.classList.add("img-ld"); };
+  document.addEventListener("load", galLoaded, true); document.addEventListener("error", galLoaded, true);
+  setTimeout(() => $$(".card .pic").forEach(p => p.classList.add("fit-ready")), 12000);   /* if the rest of the script ever stalls, never leave tiles hidden */
+  const photoIn = im => { if (im.matches && im.matches(".look-i img") && !im.classList.contains("img-in")) im.classList.add("img-in"); };
+  document.addEventListener("load", e => { if (e.target && e.target.tagName === "IMG") photoIn(e.target); }, true);
+  $$(".look-i img").forEach(im => { if (im.complete && im.naturalWidth) photoIn(im); });
+})();
+
+/* ============ music ============ */
+const bgm = $("#bgm"), musicBtn = $("#music"), musicDock = $("#musicDock");
+const MUSIC_VOLUME = 0.55;
+/* Plays on every load. Only a switch-off made during this visit is remembered. */
+let wantMusic = true;
+try { wantMusic = sessionStorage.getItem("h8-music") !== "off"; } catch (e) {}
+/* Lighter first load: the track is fetched once the page has settled. On data saver or after switching music off, the button shows right away and the file loads on tap. */
+bgm.preload = "none";
+{ const warm = () => { if (!bgm.paused || window.H8_LOCKED) return; if (!wantMusic || (navigator.connection && navigator.connection.saveData)) { musicBtn.hidden = false; return; } bgm.preload = "auto"; try { bgm.load(); } catch (e) {} };
+  if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 5000 }); else setTimeout(warm, 3000); }
+
+function paintMusic() {
+  const on = !bgm.paused;
+  musicBtn.classList.toggle("is-on", on);
+  musicDock.classList.toggle("is-playing", on);
+  musicBtn.setAttribute("aria-pressed", String(on));
+  musicBtn.setAttribute("aria-label", on ? "Turn music off" : "Turn music on");
+}
+function fadeVolume(to, ms, done) {
+  const from = bgm.volume, t0 = performance.now();
+  (function step(t) {
+    const k = Math.min(1, (t - t0) / ms);
+    try { bgm.volume = from + (to - from) * k; } catch (e) {}
+    if (k < 1) requestAnimationFrame(step); else if (done) done();
+  })(t0);
+}
+function startMusic() {
+  if (window.H8_LOCKED) return Promise.resolve(false);   /* the closed screen has its own sound button (assets/lock.js) */
+  try { bgm.volume = 0; } catch (e) {}
+  return bgm.play().then(() => { fadeVolume(MUSIC_VOLUME, 1400); paintMusic(); return true; }).catch(() => false);
+}
+function stopMusic() { fadeVolume(0, 450, () => { bgm.pause(); paintMusic(); }); }
+
+/* the button only appears once the track has loaded, so a missing file never shows a dead control */
+bgm.addEventListener("loadedmetadata", () => { musicBtn.hidden = false; paintMusic(); });
+bgm.addEventListener("error", () => { musicBtn.hidden = true; musicDock.classList.remove("is-playing"); });
+bgm.addEventListener("pause", paintMusic);
+bgm.addEventListener("play", paintMusic);
+if (bgm.readyState >= 1) musicBtn.hidden = false;
+
+musicBtn.addEventListener("click", () => {
+  if (bgm.paused) {
+    wantMusic = true; startMusic();
+  } else {
+    wantMusic = false; stopMusic();
+  }
+  try { sessionStorage.setItem("h8-music", wantMusic ? "on" : "off"); } catch (e) {}
+});
+
+/* Start as soon as the page has fully loaded. If the browser refuses sound before any touch (iOS Safari and Chrome
+   both can), the very first tap, click or key press anywhere on the page starts it instead. */
+const GESTURES = ["pointerup", "touchend", "click", "keydown"];
+function armFirstGesture() {
+  const arm = e => {
+    if (e.target && e.target.closest && e.target.closest("#music")) return;
+    if (wantMusic && bgm.paused) startMusic();
+  };
+  GESTURES.forEach(n => window.addEventListener(n, arm, true));
+  bgm.addEventListener("playing", () => GESTURES.forEach(n => window.removeEventListener(n, arm, true)), { once: true });
+}
+function beginMusic() {
+  if (!wantMusic) return;
+  startMusic().then(ok => { if (!ok) armFirstGesture(); });
+}
+if (document.readyState === "complete") beginMusic(); else window.addEventListener("load", beginMusic, { once: true });
+
+/* pause when the tab is hidden, resume when it comes back */
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (!bgm.paused) { bgm.dataset.resume = "1"; bgm.pause(); } }
+  else if (bgm.dataset.resume === "1") { bgm.dataset.resume = ""; if (wantMusic) startMusic(); }
+});
+
+
+
+/* ---- music keeps its place on full page loads (soft navigation below keeps it playing without any break) ---- */
+try {
+  const pos = +sessionStorage.getItem("h8-pos") || 0;
+  const seek = () => { if (pos > 0 && pos < (bgm.duration || 1e9) - 1) bgm.currentTime = pos; };
+  if (bgm.readyState >= 1) seek(); else bgm.addEventListener("loadedmetadata", seek, { once: true });
+  let last = 0;
+  const save = () => { try { sessionStorage.setItem("h8-pos", bgm.currentTime); } catch (e) {} };
+  bgm.addEventListener("timeupdate", () => { if (Date.now() - last > 1000) { last = Date.now(); save(); } });
+  addEventListener("pagehide", save);
+} catch (e) {}
+
+/* ---- slide-out menu ---- */
+const menuEl = $("#menu"), scrimEl = $("#scrim");
+function setMenu(open) {
+  menuEl.classList.toggle("on", open); menuEl.classList.toggle("stagger", open);
+  menuEl.setAttribute("aria-hidden", String(!open)); scrimEl.classList.toggle("on", open);
+  if (open) setTimeout(() => menuEl.classList.remove("stagger"), 1100);
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-menu]"); if (b) setMenu(b.dataset.menu === "open"); });
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (cartIsOpen()) closeCart(); else if (menuEl.classList.contains("on")) setMenu(false); });
+
+/* ---- cart: a drawer that slides over whatever page you are on ----
+   The cart lives in the visitor's browser (localStorage). Product data comes from assets/products.js, settings from assets/config.js. */
+const cartEl = $("#cartDrawer"), cartScrim = $("#cartScrim");
+const CFG = window.H8_CONFIG || {}, PRODS = window.H8_PRODUCTS || [];
+const VAR = {};
+PRODS.forEach(p => p.variants.forEach(v => { if (CFG.limitToStock === false) v.s = null; VAR[v.id] = { p, v }; }));   /* v.en = the admin's own on/off switch for this variant (separate from running out of stock) */
+/* A scheduled drop: p.launch is when it opens (the list only sends it while it is still in the future). Until then the product shows as "coming soon" and cannot be added to the cart;
+   p.made = days a made-to-order piece takes to ship. The page reloads itself once when a drop opens. */
+const dropDate = ms => new Date(ms).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
+PRODS.forEach(p => { if (p.launch && p.launch > Date.now()) { p.soon = p.launch; p.variants.forEach(v => { v.a = false; v.soon = p.launch; }); p.available = false; } });
+if (PRODS.some(p => p.soon)) { const t = setInterval(() => { if (PRODS.some(p => p.soon && p.soon <= Date.now())) { clearInterval(t); location.reload(); } }, 5000); }
+const madeNote = p => p && p.made ? "Made to order · ships in about " + p.made + " days" : "";
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = c => "₦" + (c / 100).toLocaleString("en-US", { maximumFractionDigits: 0 });
+function optText(t, kind) {                       /* "distress-value" -> "Distress value", "non-distressed" -> "Non-distressed", "2xl" -> "2XL" */
+  let raw = String(t).trim(); if (kind === "name") raw = raw.replace(/[-_]/g, " ");
+  if (kind === "value" && /^(xxs|xs|s|m|l|xl|xxl|2xl|3xl|4xl|5xl)$/i.test(raw)) return raw.toUpperCase();
+  return raw.charAt(0).toUpperCase() + raw.slice(1);
+}
+const CART_KEY = "h8-cart";
+let CART = [];
+function loadCart() {
+  try { CART = (JSON.parse(localStorage.getItem(CART_KEY) || "[]") || []).filter(l => l && VAR[l.id] && l.q > 0); } catch (e) { CART = []; }
+}
+function saveCart() { try { localStorage.setItem(CART_KEY, JSON.stringify(CART)); } catch (e) {} }
+const maxFor = id => { const e = VAR[id]; return e && e.v.s !== null && e.v.s !== undefined ? Math.max(0, e.v.s) : 0; };   /* 0 = no limit */
+function trimCartToStock() {                              /* drop lines that sold out and cap the rest at what is left */
+  CART = CART.filter(l => { const e = VAR[l.id]; return e && !(e.v.s !== null && e.v.s !== undefined && e.v.s <= 0); });
+  CART.forEach(l => { const m = maxFor(l.id); if (m > 0 && l.q > m) l.q = m; });
+}
+const cartCount = () => CART.reduce((a, l) => a + l.q, 0);
+/* the flat service fee added to every order, in kobo (the server decides the real amount at payment) */
+let SVC = Math.max(0, Math.floor(Number(window.H8_FEE)) || 0);
+const cartTotal = () => CART.reduce((a, l) => a + VAR[l.id].v.p * l.q, 0);
+const STG = window.H8_SETTINGS || {};
+/* ---- deals: bundle ("buy 2, save 20% + a free gift"), "Complete the set" pairs and sale prices ----
+   The browser only previews them; the server (priceOrder in api/_lib/util.js) works out the real price when the shopper pays. */
+const BUN = window.H8_BUNDLES && window.H8_BUNDLES.enabled && Array.isArray(window.H8_BUNDLES.tiers) ? window.H8_BUNDLES.tiers.slice().sort((a, b) => a.qty - b.qty) : [];
+const tierFor = n => BUN.reduce((best, t) => (n >= t.qty ? t : best), null);
+const nextTier = n => BUN.find(t => t.qty > n) || null;
+const tierOff = (t, sub) => (t && t.percent ? Math.min(sub, Math.round(sub * t.percent / 100)) : 0);
+const tierLabel = t => "Bundle: buy " + t.qty + (t.percent ? ", save " + t.percent + "%" : "");
+const tierWords = t => [t.percent ? t.percent + "% off" : "", t.gift ? "a free " + t.gift : ""].filter(Boolean).join(" + ");
+const inBundle = l => !VAR[l.id].p.nb;                       /* products the owner left out of bundle deals neither count nor get the discount */
+const SETS = []; PRODS.forEach(p => { if (p.set && !SETS.some(s => (s.a === p.handle && s.b === p.set.with) || (s.b === p.handle && s.a === p.set.with))) SETS.push({ a: p.handle, b: p.set.with, pct: p.set.pct }); });
+function setCalc() {                                           /* same arithmetic as setDeals in util.js */
+  const pool = []; CART.forEach(l => { const e = VAR[l.id]; for (let i = 0; i < l.q; i++) pool.push({ id: l.id, h: e.p.handle, p: e.v.p, used: false }); });
+  let off = 0; const used = {};
+  SETS.forEach(s => {
+    const A = pool.filter(x => !x.used && x.h === s.a), B = pool.filter(x => !x.used && x.h === s.b), n = Math.min(A.length, B.length);
+    for (let i = 0; i < n; i++) { [A[i], B[i]].forEach(x => { x.used = true; const r = used[x.id] || (used[x.id] = { q: 0, total: 0 }); r.q++; r.total += x.p; }); off += Math.round((A[i].p + B[i].p) * s.pct / 100); }
+  });
+  return { off, used };
+}
+const bundleCount = () => { const u = setCalc().used; return CART.reduce((n, l) => n + (inBundle(l) ? l.q - ((u[l.id] || {}).q || 0) : 0), 0); };
+const bundleSub = () => { const u = setCalc().used; return CART.reduce((n, l) => n + (inBundle(l) ? VAR[l.id].v.p * l.q - ((u[l.id] || {}).total || 0) : 0), 0); };
+/* what takes money off the cart: the bundle / set or the typed-in code, whichever saves more (never both), plus the bundle's free gift */
+function dealFor(sub) {
+  let code = null; try { code = coDisc; } catch (e) {}
+  const t = tierFor(bundleCount()), so = setCalc().off, to = tierOff(t, bundleSub()), b = Math.min(sub, so + to), c = code ? discOff(sub) : 0;
+  const bl = so > 0 ? "Bundle: set discount" + (to > 0 ? ", buy " + t.qty + (t.percent ? ", save " + t.percent + "%" : "") : "") : t ? tierLabel(t) : "";
+  return { off: c > b ? c : b, label: c > b ? "Discount (" + code.code + ")" : b > 0 ? bl : "", gift: t && t.gift ? t.gift : "", bundleWins: b > 0 && b >= c, tier: t };
+}
+const lowN = () => { const n = Math.floor(Number(STG.stock && STG.stock.low)); return n >= 1 ? n : 5; };   /* "Only N left" shows at this many or fewer (Admin → Store settings) */
+loadCart();
+
+let cartOpener = null, cartQueue = Promise.resolve(), cartPending = 0, cartHideT = 0, cartMsgT = 0;
+function cartIsOpen() { return !!cartEl && cartEl.classList.contains("on"); }
+
+function openCart() {
+  if (!cartEl || cartIsOpen()) return;
+  clearTimeout(cartHideT);
+  setMenu(false);
+  cartOpener = document.activeElement;
+  const root = document.documentElement;
+  if (!root.classList.contains("cart-open")) {            /* lock the page behind without letting it jump when the scrollbar disappears */
+    root.style.setProperty("--sbw", Math.max(0, innerWidth - root.clientWidth) + "px");
+    root.classList.add("cart-open");
+  }
+  cartEl.classList.add("on", "stagger"); cartScrim.classList.add("on"); cartEl.setAttribute("aria-hidden", "false");
+  setTimeout(() => cartEl.classList.remove("stagger"), 1200);
+  const x = $(".cd-x", cartEl); if (x) x.focus({ preventScroll: true });
+}
+function closeCart(restoreFocus = true) {
+  if (!cartIsOpen()) return;
+  cartEl.classList.remove("on"); cartEl.setAttribute("aria-hidden", "true"); cartScrim.classList.remove("on");
+  cartEl.style.transform = ""; cartScrim.style.opacity = "";
+  clearTimeout(cartHideT);
+  cartHideT = setTimeout(() => document.documentElement.classList.remove("cart-open"), 480);   /* unlock once it has slid away */
+  if (restoreFocus && cartOpener && cartOpener.isConnected && cartOpener.focus) cartOpener.focus({ preventScroll: true });
+}
+function setBadge(n) {
+  const bd = $("#badge"); if (!bd) return;
+  const was = +bd.textContent || 0;
+  bd.textContent = n; bd.hidden = n < 1;
+  if (n > was) { bd.classList.remove("pop"); void bd.offsetWidth; bd.classList.add("pop"); }
+}
+function showCartMsg(text) {
+  const m = $("#cartMsg"); if (!m || !text) return;
+  m.textContent = text; m.classList.add("on");
+  clearTimeout(cartMsgT); cartMsgT = setTimeout(() => m.classList.remove("on"), 5000);
+}
+const XSVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>';
+function cartMarkup() {
+  const n = cartCount();
+  let h = '<div class="cd" data-count="' + n + '"><div class="cd-head"><h2 id="cartTitle">Cart' + (n ? '<span class="cd-count" aria-label="' + n + ' items">' + n + '</span>' : "") + '</h2>' +
+    '<button class="icon-btn cd-x" type="button" data-cart="close" aria-label="Close cart">' + XSVG + '</button></div><p class="cd-msg" id="cartMsg" role="status" aria-live="polite"></p>';
+  if (!n) {
+    h += '<div class="cd-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><p>Your cart is empty.</p><a class="btn" href="shop.html" data-cart="close">Shop all</a></div>';
+  } else {
+    h += '<div class="cd-body"><ul class="cd-lines">';
+    CART.forEach((l, i) => {
+      const { p, v } = VAR[l.id], max = maxFor(l.id), key = esc(l.id), tot = v.p * l.q;
+      h += '<li class="cd-line" style="--i:' + i + '" data-key="' + key + '" data-max="' + max + '">' +
+        '<a class="cd-pic" href="' + p.url + '" tabindex="-1" aria-hidden="true"><img src="' + esc(p.images[0]) + '" alt="" width="96" height="96" loading="lazy"></a>' +
+        '<div class="cd-info"><div class="cd-top"><a class="cd-title" href="' + p.url + '">' + esc(p.title) + '</a><span class="cd-price">' + (v.w ? '<s class="was" data-cents="' + v.w * l.q + '">' + money(v.w * l.q) + '</s> ' : "") + '<span data-cents="' + tot + '">' + money(tot) + '</span></span></div>' +
+        (p.options.length ? '<span class="opt-chips">' + p.options.map((o, k) => '<span class="opt-chip"><i>' + esc(optText(o, "name")) + '</i>' + esc(optText(v.o[k], "value")) + '</span>').join("") + '</span>' : "") + (p.made ? '<span class="made-note">' + esc(madeNote(p)) + '</span>' : "") +
+        '<div class="cd-ctl"><div class="cd-qty" role="group" aria-label="Quantity for ' + esc(p.title) + '">' +
+        '<button type="button" data-cart="dec" data-k="dec:' + key + '" aria-label="Decrease quantity"' + (l.q <= 1 ? ' aria-disabled="true"' : "") + '>&minus;</button>' +
+        '<output class="cd-q" aria-live="polite">' + l.q + '</output>' +
+        '<button type="button" data-cart="inc" data-k="inc:' + key + '" aria-label="Increase quantity"' + (max > 0 && l.q >= max ? ' aria-disabled="true"' : "") + '>+</button></div>' +
+        '<button type="button" class="cd-rm" data-cart="rm" data-k="rm:' + key + '" aria-label="Remove ' + esc(p.title) + ' from cart">Remove</button></div></div></li>';
+    });
+    const sub = cartTotal(), dl = dealFor(sub), cnt = bundleCount(), nx = nextTier(cnt), mixed = CART.some(l => !inBundle(l));
+    let deal = "";
+    if (BUN.length && CART.some(inBundle)) {
+      const got = dl.tier ? "You unlocked " + tierWords(dl.tier) + ". " : "";
+      deal = '<div class="cd-deal' + (nx ? "" : " won") + '"><p>' + esc(nx ? got + "Add " + (nx.qty - cnt) + " more " + (mixed ? "bundle " : "") + "piece" + (nx.qty - cnt > 1 ? "s" : "") + " to get " + tierWords(nx) + "." : got.trim()) + '</p><i><b style="width:' + (nx ? Math.round(100 * cnt / nx.qty) : 100) + '%"></b></i></div>';
+    }
+    h += '</ul></div><div class="cd-foot">' + deal + '<div class="cd-row cd-sub"><span class="l">Subtotal</span><b data-cents="' + sub + '">' + money(sub) + '</b></div>' +
+      (dl.off ? '<div class="cd-row cd-disc"><span class="l">' + esc(dl.label) + '</span><b data-cents="' + (-dl.off) + '">\u2212' + money(dl.off) + '</b></div>' : "") +
+      (dl.gift ? '<div class="cd-row cd-gift"><span class="l">Free gift</span><b>' + esc(dl.gift) + '</b></div>' : "") +
+      '<p class="cd-note">Shipping' + (SVC ? ' and a ' + money(SVC) + ' service fee are' : ' is') + ' calculated at checkout.</p>' +
+      '<a class="btn cd-checkout" href="checkout.html">Checkout<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>' +
+      '<a class="cd-cont" href="shop.html" data-cart="close">Continue shopping</a></div>';
+  }
+  return h + "</div>";
+}
+/* swap in a freshly rendered drawer, keeping the scroll position and the focused control */
+function paintCart(html) {
+  const next = $(".cd", new DOMParser().parseFromString(html, "text/html")), cur = $(".cd", cartEl);
+  if (!next || !cur) return;
+  const msg = $("#cartMsg", cur), keepMsg = msg && msg.classList.contains("on") ? msg.textContent : "";
+  const body = $(".cd-body", cur), top = body ? body.scrollTop : 0;
+  const had = document.activeElement && cartEl.contains(document.activeElement) ? document.activeElement : null, key = had && had.dataset.k;
+  cur.replaceWith(next);
+  const nb = $(".cd-body", next); if (nb) nb.scrollTop = top;
+  if (had) {
+    const el = key && $('[data-k="' + CSS.escape(key) + '"]', next);
+    ((el && el.getAttribute("aria-disabled") !== "true" ? el : $(".cd-x", next)) || next).focus({ preventScroll: true });
+  }
+  if (keepMsg) showCartMsg(keepMsg);
+  setBadge(+next.dataset.count || 0);
+  applyCurrency();
+}
+function renderCart() { if (cartEl) paintCart(cartMarkup()); setBadge(cartCount()); if (typeof renderCheckout === "function") renderCheckout(); }
+/* changes run one after another; the drawer is only repainted when the last one finishes, so quick taps on + never flicker */
+function cartOp(fn) {
+  cartPending++; if (cartEl) cartEl.classList.add("is-busy");
+  const p = cartQueue.then(fn);
+  cartQueue = p.catch(() => {});
+  return p.finally(() => { if (--cartPending === 0 && cartEl) cartEl.classList.remove("is-busy"); });
+}
+/* resolves with a note to show the shopper when the stock limit trimmed what they asked for */
+function addToCart(items) {
+  return cartOp(async () => {
+    let note = "";
+    items.forEach(it => {
+      const e = VAR[it.id]; if (!e || !e.v.a) return;
+      const max = maxFor(it.id), l = CART.find(x => x.id === it.id), want = (l ? l.q : 0) + it.quantity, q = max > 0 ? Math.min(max, want) : want;
+      if (max > 0 && want > max) note = "Only " + max + " available. That’s all in your cart.";
+      if (l) l.q = q; else CART.push({ id: it.id, q });
+    });
+    saveCart(); renderCart();
+    return note;
+  });
+}
+function changeLine(key, quantity, removing) {
+  return cartOp(async () => {
+    if (removing) await wait(340);
+    const l = CART.find(x => x.id === key);
+    if (l) { if (quantity <= 0) CART = CART.filter(x => x !== l); else l.q = quantity; }
+    saveCart();
+    if (cartPending === 1) renderCart();
+  });
+}
+function syncQty(li, q) {
+  const max = +li.dataset.max || 0;
+  $(".cd-q", li).textContent = q;
+  $('[data-cart="dec"]', li).setAttribute("aria-disabled", String(q <= 1));
+  $('[data-cart="inc"]', li).setAttribute("aria-disabled", String(max > 0 && q >= max));
+}
+function collapseLine(li) {
+  li.style.height = li.offsetHeight + "px"; void li.offsetHeight;
+  li.classList.add("is-out");
+}
+document.addEventListener("click", e => {
+  const t = e.target.closest("[data-cart]");
+  if (!t) { const a = e.target.closest("#cartDrawer a[href]"); if (a && !e.metaKey && !e.ctrlKey && !e.shiftKey && !a.target) closeCart(false); return; }
+  const act = t.dataset.cart;
+  if (act === "open") { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return; e.preventDefault(); openCart(); return; }
+  if (act === "close") { closeCart(!t.matches("a[href]")); return; }
+  const li = t.closest(".cd-line"); if (!li) return;
+  e.preventDefault();
+  if (t.getAttribute("aria-disabled") === "true" || li.classList.contains("is-out")) return;
+  let q = +$(".cd-q", li).textContent || 1;
+  if (act === "inc") q++; else if (act === "dec") q--; else if (act === "rm") q = 0;
+  if (q === 0) collapseLine(li); else syncQty(li, q);
+  changeLine(li.dataset.key, q, q === 0);
+}, true);
+/* the same cart in another tab */
+addEventListener("storage", e => { if (e.key === CART_KEY) { loadCart(); renderCart(); } });
+
+
+/* keep Tab inside the open cart */
+document.addEventListener("keydown", e => {
+  if (e.key !== "Tab" || !cartIsOpen()) return;
+  const f = $$('a[href], button, input, [tabindex]:not([tabindex="-1"])', cartEl).filter(x => !x.disabled && x.offsetParent !== null);
+  if (!f.length) return;
+  const first = f[0], last = f[f.length - 1];
+  if (!cartEl.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+  else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+});
+
+/* swipe the cart to the right to put it away (touch screens) */
+if (cartEl) {
+  let sx = 0, sy = 0, dx = 0, t0 = 0, lock = null, drag = false;
+  cartEl.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1) { lock = "y"; return; }
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; dx = 0; t0 = Date.now(); lock = null; drag = false;
+  }, { passive: true });
+  cartEl.addEventListener("touchmove", e => {
+    if (lock === "y" || !e.touches.length) return;
+    const t = e.touches[0], mx = t.clientX - sx, my = t.clientY - sy;
+    if (lock === null) { if (Math.abs(mx) < 9 && Math.abs(my) < 9) return; lock = mx > 0 && Math.abs(mx) > Math.abs(my) * 1.2 ? "x" : "y"; }
+    if (lock !== "x") return;
+    drag = true; dx = Math.max(0, mx);
+    cartEl.style.transition = "none"; cartEl.style.transform = "translate3d(" + dx + "px,0,0)";
+    cartScrim.style.transition = "none"; cartScrim.style.opacity = String(1 - Math.min(1, dx / (cartEl.offsetWidth || 1)));
+  }, { passive: true });
+  const release = () => {
+    if (!drag) return; drag = false;
+    cartEl.style.transition = ""; cartScrim.style.transition = "";
+    if (dx > cartEl.offsetWidth * .3 || (dx > 40 && dx / Math.max(1, Date.now() - t0) > .5)) closeCart();
+    else { cartEl.style.transform = ""; cartScrim.style.opacity = ""; }
+  };
+  cartEl.addEventListener("touchend", release); cartEl.addEventListener("touchcancel", release);
+}
+
+/* ---- currency dropdown (display only; checkout is charged in the store currency) ---- */
+const RATES = { NGN: 1333, USD: 1, GBP: .7555, EUR: .8921, CAD: 1.4202, GHS: 12.3 };
+const SYM = { NGN: "₦", USD: "$", GBP: "£", EUR: "€", CAD: "CA$", GHS: "GH₵" };
+const shopCur = document.body.dataset.shopCur;
+let cur = shopCur; try { cur = localStorage.getItem("h8-cur") || shopCur; } catch (e) {}
+if (!RATES[cur]) cur = shopCur;
+/* an amount in store-currency cents, written in the currency the shopper picked (the store currency when no other is picked) */
+function inCur(cents) {
+  if (cur === shopCur || !RATES[cur] || !RATES[shopCur]) return money(cents);
+  const raw = cents / 100 * RATES[cur] / RATES[shopCur], a = Math.abs(raw), d = cur === "NGN" ? 0 : 2;
+  return (raw < 0 ? "\u2212" : "") + SYM[cur] + a.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function paint(el) {
+  if (el.dataset.orig === undefined) el.dataset.orig = el.textContent;
+  el.textContent = cur !== shopCur && RATES[cur] && RATES[shopCur] ? inCur(+el.dataset.cents) : el.dataset.orig;
+}
+/* checkout: what an applied discount code takes off right now (the same sum the server does; the server has the final say when you pay).
+   A code that needs a minimum order simply stops counting if the cart drops below it. */
+function discOff(sub) {
+  if (!coDisc || sub < (coDisc.minSubtotal || 0)) return 0;
+  const off = coDisc.type === "percent" ? Math.round(sub * Math.min(coDisc.value, 100) / 100) : Math.round(coDisc.value);
+  return Math.max(0, Math.min(off, sub));
+}
+/* checkout: the "Pay" button and the line saying what is really charged follow the chosen currency too */
+function paintPay() {
+  const f = $("#coForm"), lbl = f && $(".lbl", f); if (!lbl) return;
+  const sub = cartTotal(), due = sub - dealFor(sub).off + SVC, flat0 = courFlat(), ship = coCour ? coCour.kobo : flat0 !== null && coShip ? flat0 : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
+  if (!f.dataset.busy) lbl.textContent = ship === null ? "Pay now" : "Pay " + inCur(due + ship);
+  const ch = $("#coCharge"); if (!ch) return;
+  const foreign = cur !== shopCur && ship !== null; ch.hidden = !foreign;
+  if (foreign) ch.textContent = "Shown in " + cur + " as an estimate. You’ll be charged " + money(due + ship) + " in naira at payment.";
+}
+function setPrice(el, cents, shown) { el.dataset.cents = cents; el.dataset.orig = shown; paint(el); }
+function applyCurrency() {
+  $$("[data-cents]:not(.size)").forEach(paint);
+  const n = $("#curNote"); if (n) { n.hidden = cur === shopCur; n.textContent = "Estimates only. You pay in " + shopCur + " at checkout."; }
+  if ($("#coTotal")) paintPay();
+}
+const curSel = $("#curSel");
+if (STG.currency && STG.currency.on === false) { const w = curSel && curSel.closest(".cur-wrap"); if (w) w.remove(); cur = shopCur; }   /* switched off in Admin → Store settings */
+else if (curSel) fetch("/api/rates").then(r => r.json()).then(j => {                          /* today's estimated rates (the numbers above are the fallback) */
+  const R = j && j.rates; if (!R || !(R.USD > 0)) return;
+  RATES.NGN = 1 / R.USD; ["GBP", "EUR", "CAD"].forEach(k => { if (R[k] > 0) RATES[k] = R[k] / R.USD; });
+  if (cur !== shopCur) applyCurrency();
+}).catch(() => {});
+if (curSel) {
+  if (!RATES[shopCur]) curSel.closest(".cur-wrap").remove();
+  else { curSel.value = cur; curSel.addEventListener("change", () => { cur = curSel.value; try { localStorage.setItem("h8-cur", cur); } catch (e) {} applyCurrency(); }); }
+}
+
+/* ---- currency / country picker ----
+   The footer <select> stays in the page (it holds the value and is the fallback without JS), but is hidden behind a styled button + list
+   that opens upwards. Choosing an item sets the select and fires its normal "change", so nothing else has to know about the picker. */
+function enhanceCurrency(wrap) {
+  const sel = $("select", wrap); if (!sel || wrap.dataset.enh) return;
+  wrap.dataset.enh = "1"; wrap.classList.add("is-enh");
+  const NS = "http://www.w3.org/2000/svg";
+  const icon = (cls, d) => { const s = document.createElementNS(NS, "svg"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); if (cls) s.setAttribute("class", cls); d.forEach(x => { const e = document.createElementNS(NS, x[0]); for (const k in x[1]) e.setAttribute(k, x[1][k]); s.appendChild(e); }); return s; };
+  const fill = (node, text) => {                       /* "NGN ₦" -> bold code + muted symbol; anything else (e.g. "Nigeria (NGN)") is shown as is */
+    const m = /^([A-Z]{3})\s+(\S+)$/.exec(text.trim()); node.textContent = "";
+    if (m) { const b = document.createElement("b"); b.textContent = m[1]; const sp = document.createElement("span"); sp.textContent = m[2]; node.append(b, sp); }
+    else node.textContent = text.trim();
+  };
+  const btn = document.createElement("button"); btn.type = "button"; btn.className = "cur-btn";
+  btn.setAttribute("aria-haspopup", "listbox"); btn.setAttribute("aria-expanded", "false");
+  const lab = $("label", wrap); if (lab) btn.setAttribute("aria-label", lab.textContent.trim());
+  const val = document.createElement("span"); val.className = "cur-val";
+  btn.append(icon("", [["circle", { cx: 12, cy: 12, r: 9 }], ["path", { d: "M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9S14.6 18.2 12 21c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3z" }]]), val, icon("chev", [["path", { d: "M6 9l6 6 6-6" }]]));
+  const menu = document.createElement("ul"); menu.className = "cur-menu"; menu.setAttribute("role", "listbox"); menu.hidden = true;
+  const items = [...sel.options].map(o => {
+    const li = document.createElement("li"); li.setAttribute("role", "option"); li.tabIndex = -1; li.dataset.v = o.value; fill(li, o.textContent);
+    li.append(icon("tick", [["path", { d: "M5 12.5l4.5 4.5L19 7.5" }]]));
+    menu.appendChild(li); return li;
+  });
+  const paint = () => { const o = sel.options[sel.selectedIndex]; if (o) fill(val, o.textContent); items.forEach(li => li.setAttribute("aria-selected", String(li.dataset.v === sel.value))); };
+  const isOpen = () => !menu.hidden;
+  const close = (back) => { if (!isOpen()) return; menu.hidden = true; menu.classList.remove("on"); wrap.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); if (back) btn.focus(); };
+  const open = () => { menu.hidden = false; void menu.offsetWidth; menu.classList.add("on"); wrap.classList.add("open"); btn.setAttribute("aria-expanded", "true"); const on = items.find(li => li.getAttribute("aria-selected") === "true") || items[0]; if (on) { on.focus(); on.scrollIntoView({ block: "nearest" }); } };
+  const choose = li => { if (li.dataset.v !== sel.value) { sel.value = li.dataset.v; sel.dispatchEvent(new Event("change", { bubbles: true })); } paint(); close(true); };
+  btn.addEventListener("click", () => (isOpen() ? close() : open()));
+  btn.addEventListener("keydown", e => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); } });
+  menu.addEventListener("click", e => { const li = e.target.closest("li"); if (li) choose(li); });
+  menu.addEventListener("keydown", e => {
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); items[Math.min(items.length - 1, i + 1)].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); items[Math.max(0, i - 1)].focus(); }
+    else if (e.key === "Home") { e.preventDefault(); items[0].focus(); }
+    else if (e.key === "End") { e.preventDefault(); items[items.length - 1].focus(); }
+    else if ((e.key === "Enter" || e.key === " ") && i >= 0) { e.preventDefault(); choose(items[i]); }
+    else if (e.key === "Escape") { e.preventDefault(); close(true); }
+    else if (e.key === "Tab") close();
+  });
+  document.addEventListener("pointerdown", e => { if (!wrap.contains(e.target)) close(); });
+  const pick = document.createElement("div"); pick.className = "cur-pick"; pick.append(btn, menu);
+  sel.after(pick); paint();                              /* sits right after the select, so the "estimates only" note stays underneath */
+}
+$$(".cur-wrap").forEach(enhanceCurrency);
+
+/* ---- pages ---- */
+let heroIO = null, heroEl = null;
+function loadHero() {
+  const v = $("#heroVideo"); if (!v) { if (heroIO) { heroIO.disconnect(); heroIO = heroEl = null; } return; }
+  v.muted = true;
+  if (getComputedStyle(v).display === "none") { v.pause(); return; } // logo view: don't download the video
+  if (heroEl === v) return;
+  if (heroIO) heroIO.disconnect();
+  heroEl = v;
+  /* the video sits below the slideshow: start loading when it is within ~a screen of view, play only while visible */
+  heroIO = new IntersectionObserver(es => es.forEach(e => {
+    if (e.isIntersecting && !window.H8_LOCKED && getComputedStyle(v).display !== "none") {
+      if (!v.getAttribute("src")) v.src = v.dataset.src;
+      v.play().catch(() => {});
+    } else v.pause();
+  }), { rootMargin: "100% 0px" });
+  heroIO.observe(v.parentElement);
+}
+window.addEventListener("h8:wake", () => { heroEl = null; loadHero(); });
+window.addEventListener("load", loadHero);
+window.addEventListener("resize", loadHero); // rotating a tablet switches views
+
+function initGallery() {
+  const g = $("#gal"); if (!g) return;
+  const dots = $$("#dots i"), slides = $$(".gal-s", g);
+  const upd = () => { const i = Math.round(g.scrollLeft / (g.clientWidth || 1)); dots.forEach((d, k) => d.classList.toggle("on", k === i)); };
+  g.addEventListener("scroll", upd, { passive: true }); upd();
+  $$("[data-gal]").forEach(b => b.onclick = () => g.scrollBy({ left: (b.dataset.gal === "next" ? 1 : -1) * g.clientWidth, behavior: "smooth" }));
+  /* keep the current photo centred if the phone is rotated or the window is resized */
+  let w = g.clientWidth;
+  addEventListener("resize", () => { if (!g.isConnected || g.clientWidth === w) return; const i = Math.round(g.scrollLeft / (w || 1)); w = g.clientWidth; g.scrollTo({ left: i * w }); });
+  /* a single photo has nothing to swipe, so leave the gesture to the page */
+  if (slides.length < 2) g.style.touchAction = "pan-y pinch-zoom";
+}
+/* a product page for something that was removed in the admin (old links, bookmarks, search engines) */
+function showGone() {
+  const box = $(".pdp"); if (!box) return;
+  document.title = "Product unavailable | h(8)te";
+  const robots = document.createElement("meta"); robots.name = "robots"; robots.content = "noindex"; document.head.appendChild(robots);
+  box.innerHTML = '<div class="pdp-gone"><h1>This product isn\u2019t available</h1><p>It may have been removed from the shop.</p><a class="btn" href="shop.html">Back to the shop</a></div>';
+}
+/* product.html is one shared page for every product added in the admin. On a full page load its own inline script fills it in from ?handle=,
+   but clicking a shop card swaps only <main> and never runs page scripts, so the page would keep showing the first product built into it.
+   This fills the page in for the product named in the address, whichever way the page was opened. */
+function fillProductPage(form, p) {
+  if (!form || !p) return;
+  document.title = p.title + " | h(8)te";
+  const h = $(".pdp-info h1"); if (h) h.textContent = p.title;
+  form.dataset.handle = p.handle;
+  const gal = $("#gal");
+  if (gal) gal.innerHTML = (p.images || []).map(src => '<div class="gal-s"><img src="' + esc(src) + '" alt="' + esc(p.title) + '" width="1400" draggable="false" decoding="async"></div>').join("");
+  const dots = $("#dots"); if (dots) dots.innerHTML = (p.images || []).map((_, i) => "<i" + (!i ? ' class="on"' : "") + "></i>").join("");
+  const groups = (p.options || []).map((name, i) => {
+    const vals = [...new Set(p.variants.map(v => v.o[i]).filter(Boolean))];
+    return '<span class="opt-label" id="optLabel' + i + '">' + esc(name) + '</span><div class="sizes" role="radiogroup" aria-labelledby="optLabel' + i + '" data-opt="' + i + '" data-name="' + esc(name) + '">' +
+      vals.map((v, j) => '<button type="button" class="size" role="radio" data-opt="' + i + '" data-val="' + esc(v) + '" aria-checked="' + (!j) + '">' + esc(v) + "</button>").join("") + "</div>";
+  }).join("");
+  $$(".sizes, .opt-label", form).forEach(x => x.remove());
+  const q = $("#qtyInput", form); if (q) q.insertAdjacentHTML("beforebegin", groups);
+  const desc = $(".acc-rich"); if (desc) desc.textContent = p.text || "";
+  const first = p.variants[0], id = $("#variantId", form), price = $("#pdpPrice");
+  if (first) {
+    if (id) id.value = first.id;
+    if (price) { price.dataset.cents = first.p; price.textContent = money(first.p); }
+  }
+}
+function initProduct() {
+  stockHook = null;
+  const form = $("#addForm"); if (!form) return;
+  /* H8_PRODUCTS is an array whenever the product list loaded (even an empty one); if it did not load at all we leave the page as it is */
+  const wantHandle = new URLSearchParams(location.search).get("handle") || form.dataset.handle;
+  if (Array.isArray(window.H8_PRODUCTS) && !PRODS.some(p => p.handle === wantHandle)) { showGone(); return; }
+  if (form.dataset.handle !== wantHandle) fillProductPage(form, PRODS.find(p => p.handle === wantHandle));   /* opened by clicking a card: the shared page still holds the first product */
+  let qty = 1;
+  /* every variant (options, price, stock) comes from assets/products.js; the shopper picks one value per option row */
+  const prod = PRODS.find(p => p.handle === form.dataset.handle);
+  const V = prod ? prod.variants : []; V.forEach(v => { v.m = money(v.p); });   /* the live objects, so /api/stock updates show up here */
+  const groups = $$(".sizes[data-opt]", form);
+  const sel = groups.map(g => { const c = $('.size[aria-checked="true"]', g); return c ? c.dataset.val : null; });
+  const sizeIdx = Math.max(0, groups.findIndex(g => /^size$/i.test(g.dataset.name || "")));
+  const addBtn = $('button[name="add"]', form), nowBtn = $('button[name="checkout"]', form), lblEl = $(".lbl", form);
+  const same = (o, pick) => pick.every((x, i) => x === null || x === o[i]);
+  const find = pick => V.find(v => same(v.o, pick));
+  let curV = V.find(v => v.id === new URLSearchParams(location.search).get("variant")) || find(sel) || V.find(v => v.id === $("#variantId").value) || V[0] || null;
+  const sc = $("#scarce");
+  /* size chart: this product's own (Admin → Products), else the store-wide one (Admin → Store settings → Size chart) */
+  (function sizeChart() {
+    const txt = (prod && prod.chart) || (STG.info && STG.info.sizes) || "", img = (prod && prod.chartImg) || "", acc = $(".acc"); if (!acc || !(txt || img) || $("#pChart")) return;
+    const out = []; let rows = [];
+    const flush = () => { if (!rows.length) return; out.push('<div class="tbl"><table><thead><tr>' + rows[0].map(c => "<th>" + esc(c) + "</th>").join("") + "</tr></thead><tbody>" + rows.slice(1).map(r => '<tr data-size="' + esc(r[0]) + '">' + r.map(c => "<td>" + esc(c) + "</td>").join("") + "</tr>").join("") + "</tbody></table></div>"); rows = []; };
+    String(txt).split("\n").forEach(line => { const t = line.trim(); if (!t) { flush(); return; } if (t.includes("|")) rows.push(t.replace(/^\||\|$/g, "").split("|").map(c => c.trim())); else { flush(); out.push("<p>" + esc(t) + "</p>"); } });
+    flush();
+    const det = document.createElement("details"); det.className = "acc-item"; det.id = "pChart";
+    det.innerHTML = '<summary><span>Size chart</span><i class="acc-chev" aria-hidden="true"></i></summary><div class="acc-body"><div class="guide chart-body">' + (img ? '<img class="chart-img" src="' + esc(img) + '" alt="Size chart for ' + esc(prod.title) + '" loading="lazy">' : "") + out.join("") + "</div></div>";
+    acc.insertBefore(det, acc.children[1] || null);
+  })();
+  /* stock for the chosen variant, from the stock counts in products.csv (null = not tracked / unlimited) */
+  const stock = () => { const n = curV ? curV.s : parseInt(sc && sc.dataset.stock, 10); return Number.isFinite(n) ? n : null; };
+  const maxQty = () => { const n = stock(); return n !== null && n > 0 ? Math.min(10, n) : 10; };
+  const setQty = n => { qty = Math.max(1, Math.min(maxQty(), n)); $("#qtyOut").textContent = qty; $("#qtyInput").value = qty; };
+  const sizeVal = () => (groups.length ? sel[sizeIdx] : null);
+  const showStock = () => {
+    if (!sc) return;
+    const n = stock(), low = (STG.stock && STG.stock.low) ? lowN() : (+sc.dataset.low || 5), sb = groups.length && $('.size[aria-checked="true"]', groups[sizeIdx]), sz = sb ? sb.textContent.trim() : null;
+    const on = n !== null && n > 0 && n <= low;
+    sc.hidden = !on; if (!on) return;
+    $(".txt", sc).textContent = "Only " + n + " left" + (sc.dataset.multi && sz ? " in " + sz : "");
+    $$(".pips i", sc).forEach((p, k) => p.classList.toggle("on", k < n));
+    sc.classList.remove("tick"); void sc.offsetWidth; sc.classList.add("tick");
+  };
+  const nz = v => String(v).trim().toLowerCase().replace(/^xxl$/, "2xl");   /* the size chart may say XXL while the variant says 2xl */
+  const mark = () => { const sz = sizeVal(); $$(".guide tbody tr").forEach(r => r.classList.toggle("on", !!sz && nz(r.dataset.size) === nz(sz))); };
+  /* repaint the buttons: the chosen value of each row is filled in; a value that can't be bought with the other choices is struck through (still clickable) */
+  const paintOpts = () => {
+    groups.forEach((g, i) => $$(".size", g).forEach(b => {
+      const pick = sel.map((x, k) => (k === i ? b.dataset.val : x));
+      const v = find(pick);
+      b.setAttribute("aria-checked", String(sel[i] === b.dataset.val));
+      if (!v || !v.a) b.setAttribute("data-out", "1"); else b.removeAttribute("data-out");
+    }));
+  };
+  const paintBuy = () => {
+    const ok = !curV || curV.a, soon = curV && curV.soon, pp = curV && VAR[curV.id] ? VAR[curV.id].p : null;
+    if (addBtn) addBtn.disabled = !ok; if (nowBtn) nowBtn.disabled = !ok;
+    if (lblEl) lblEl.textContent = soon ? "Coming soon" : ok ? "Add to cart" : "Sold out";
+    const note = soon ? "Drops " + dropDate(soon) + "." : madeNote(pp); let mn = $("#madeNote");
+    if (note && !mn && addBtn && addBtn.parentNode) { mn = document.createElement("p"); mn.id = "madeNote"; mn.className = "made-note"; (nowBtn || addBtn).parentNode.insertAdjacentElement("afterend", mn); }
+    if (mn) { mn.textContent = note; mn.hidden = !note; }
+    /* a size that is counted and has run out gets a "Notify me" form (api/_lib/waitlist.js); a size the owner switched off (en = false) does not */
+    const out = !!curV && !curV.soon && curV.en !== false && curV.s !== null && curV.s !== undefined && curV.s <= 0, wf = $("#pWait");
+    if (wf) {
+      wf.hidden = !out;
+      if (out) {
+        let on = false; try { on = !!localStorage.getItem("h8-wait:" + curV.id); } catch (e) {}
+        wf.dataset.id = curV.id;
+        $("#pWaitText").textContent = (curV.o && curV.o.length ? curV.o.join(" / ").toUpperCase() + " is sold out. " : "Sold out. ") + (on ? "You are on the list for this one." : "Leave your email and we will tell you when it is back.");
+        $("#pWaitMsg").textContent = "";
+      }
+    }
+  };
+  /* a product on sale: the regular price struck through and the percent off, above the real price */
+  const paintSale = () => {
+    const pp = $("#pdpPrice"); if (!pp) return;
+    let row = $("#pdpSale");
+    if (curV && curV.w && prod && prod.sale) {
+      if (!row) { row = document.createElement("div"); row.id = "pdpSale"; row.className = "pdp-sale"; row.innerHTML = '<s class="was" id="pdpWas"></s><span class="sale-tag">-' + prod.sale + '%</span>'; pp.parentNode.insertBefore(row, pp); }
+      setPrice($("#pdpWas"), curV.w, money(curV.w)); row.hidden = false;
+    } else if (row) row.hidden = true;
+  };
+  /* "Complete the set": the partner product, a size for each, the set price and one button that puts both in the cart */
+  const partner = prod && prod.set ? PRODS.find(x => x.handle === prod.set.with) : null;
+  let setBox = null, setPv = "";
+  if (partner) { const acc = $(".acc"); if (acc && acc.parentNode) { setBox = document.createElement("div"); setBox.id = "pSet"; setBox.className = "pset"; setBox.hidden = true; acc.parentNode.insertBefore(setBox, acc); } }
+  const paintSet = () => {
+    if (!setBox) return;
+    if (!curV || !partner.variants.some(x => x.a) || !V.some(x => x.a)) { setBox.hidden = true; return; }
+    let pv = partner.variants.find(x => x.id === setPv); if (!pv) pv = partner.variants.find(x => x.a); setPv = pv.id;
+    const a = curV, full = a.p + pv.p, off = Math.round(full * prod.set.pct / 100), key = [a.id, pv.id, !!a.a, !!pv.a, cur].join("|");
+    setBox.hidden = false; if (setBox.dataset.key === key) return; setBox.dataset.key = key;
+    const lab = x => x.o.join(" / ") || "One size";
+    const pick = (id, pr, chosen) => pr.variants.some(x => x.o.length) ? '<label class="pset-l" for="' + id + '">' + esc((pr.options || []).map(o => optText(o, "name")).join(" / ") || "Size") + '</label><select id="' + id + '">' + pr.variants.map(x => '<option value="' + esc(x.id) + '"' + (x.id === chosen.id ? " selected" : "") + (x.a ? "" : " disabled") + ">" + esc(lab(x)) + (x.a ? "" : " (sold out)") + "</option>").join("") + "</select>" : "";
+    const img = pr => '<img src="' + esc(pr.images[0] || "assets/placeholder.svg") + '" alt="' + esc(pr.title) + '" loading="lazy" decoding="async">';
+    setBox.innerHTML = '<p class="pset-t">Complete the set</p><p class="pset-s">Pair the ' + esc(prod.title) + " with the " + esc(partner.title) + ".</p>" +
+      '<div class="pset-pics">' + img(prod) + "<span>+</span>" + img(partner) + "</div>" + pick("psA", prod, a) + pick("psB", partner, pv) +
+      '<p class="pset-tot">Set total <s class="was" data-cents="' + full + '">' + money(full) + '</s> <b data-cents="' + (full - off) + '">' + money(full - off) + "</b></p>" +
+      '<p class="pset-save">Save <span data-cents="' + off + '">' + money(off) + "</span> (" + prod.set.pct + "%). Automatic set discount.</p>" +
+      '<button type="button" class="btn" id="psAdd"' + (a.a && pv.a ? "" : " disabled") + ">Add set to cart</button>";
+    applyCurrency();
+  };
+  if (setBox) {
+    setBox.addEventListener("change", e => {
+      if (e.target.id === "psA") { const v = V.find(x => x.id === e.target.value); if (v) { v.o.forEach((x, k) => { sel[k] = x; }); curV = v; refresh(); } }
+      else if (e.target.id === "psB") { setPv = e.target.value; paintSet(); }
+    });
+    setBox.addEventListener("click", e => {
+      const b = e.target.closest("#psAdd"); if (!b || b.disabled) return;
+      const pv = partner.variants.find(x => x.id === setPv); if (!pv || !curV || !curV.a || !pv.a) return;
+      b.disabled = true;
+      addToCart([{ id: curV.id, quantity: 1 }, { id: pv.id, quantity: 1 }]).then(note => { openCart(); if (note) showCartMsg(note); }).catch(() => {}).finally(() => { b.disabled = false; });
+    });
+  }
+  const refresh = () => {
+    if (curV) { $("#variantId").value = curV.id; setPrice($("#pdpPrice"), curV.p, curV.m); try { history.replaceState(null, "", "?variant=" + curV.id); } catch (e) {} }
+    paintSale(); paintOpts(); paintBuy(); mark(); showStock(); setQty(qty); paintSet();
+  };
+  $("#qtyDec").onclick = () => setQty(qty - 1); $("#qtyInc").onclick = () => setQty(qty + 1);
+  stockHook = () => { curV = V.find(v => v.id === (curV && curV.id)) || curV; refresh(); };
+  groups.forEach((g, i) => $$(".size", g).forEach(b => b.addEventListener("click", () => {
+    const pick = sel.slice(); pick[i] = b.dataset.val;
+    /* exact combination exists -> use it. Otherwise (e.g. that size doesn't come in the chosen distress value) keep the new choice and
+       move the other rows to the closest variant that can be bought */
+    let v = find(pick);
+    if (!v) v = V.filter(x => x.o[i] === b.dataset.val).sort((p, q) => (q.a - p.a) || (pick.filter((z, k) => z === q.o[k]).length - pick.filter((z, k) => z === p.o[k]).length))[0];
+    if (!v) return;
+    v.o.forEach((x, k) => { sel[k] = x; }); curV = v;
+    refresh();
+  })));
+  if (groups.length) { if (curV) curV.o.forEach((x, k) => { sel[k] = x; }); }
+  refresh();
+  const waitForm = $("#pWait");
+  if (waitForm) waitForm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const id = waitForm.dataset.id, email = $("#pWaitEmail").value.trim(), msg = $("#pWaitMsg"), btn = $("button", waitForm);
+    const say = (t, bad) => { msg.textContent = t; msg.className = "wait-msg" + (bad ? " bad" : ""); };
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { say("Enter a valid email address.", true); return; }
+    btn.disabled = true;
+    let ok = false, j = {};
+    try { const r = await fetch("/api/waitlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, email }) }); ok = r.ok; try { j = await r.json(); } catch (x) {} } catch (x) {}
+    btn.disabled = false;
+    if (ok) { try { localStorage.setItem("h8-wait:" + id, "1"); } catch (x) {} $("#pWaitEmail").value = ""; say("Done. We will email you once, when it is back."); }
+    else say(j.error || "That did not go through. Check your connection and try again.", true);
+  });
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    const now = !!(e.submitter && e.submitter.name === "checkout");
+    if (form.dataset.busy || (addBtn && addBtn.disabled)) return;
+    const lbl = $(".lbl", form), old = lbl.textContent, back = ms => setTimeout(() => { lbl.textContent = old; }, ms);
+    form.dataset.busy = "1"; if (!now) lbl.textContent = "Adding";
+    addToCart([{ id: $("#variantId").value, quantity: +$("#qtyInput").value }])
+      .then(note => {
+        if (now) { go("checkout.html", true); return; }
+        lbl.textContent = "Added"; openCart(); if (note) showCartMsg(note); back(900);
+      })
+      .catch(() => { lbl.textContent = "Couldn’t add"; back(1800); })
+      .finally(() => { delete form.dataset.busy; });
+  });
+}
+/* ---- shop grid: make every product photo the same visual size ----
+   The photos have different amounts of empty space around the item. For each one we find where the item
+   actually sits, then zoom and centre the photo so the item fills FIT of its tile, never cropped.
+   Full-bleed photos (no empty margin, e.g. model shots) are left as they are. */
+const FIT = 0.88, FIT_MAX = 2, FIT_MIN = 0.7; /* FIT_MIN lets photos where the item already fills the whole frame shrink back so nothing touches the tile edge */
+function fitPics() {
+  /* a tile stays hidden until every photo in it has been measured AND the first photo has downloaded and decoded,
+     so it fades in whole, already at its final size */
+  $$(".card .pic").forEach(pic => {
+    if (pic.classList.contains("fit-ready") || pic.dataset.fitting) return;
+    pic.dataset.fitting = "1";
+    const imgs = $$("img", pic).filter(i => !i.dataset.fit), main = $("img", pic);
+    const show = () => pic.classList.add("fit-ready");
+    const fits = imgs.map(img => new Promise(res => {
+      img.dataset.fit = "1";
+      const src = img.currentSrc || img.src; if (!src) return res();
+      const probe = new Image(); probe.crossOrigin = "anonymous";
+      probe.onload = () => { try { applyFit(img, probe); } catch (e) {} res(); };
+      probe.onerror = res;
+      probe.src = src.replace(/([?&])width=\d+/, "$1width=200");
+    }));
+    const loaded = new Promise(res => {
+      if (!main) return res();
+      const go = () => (main.decode ? main.decode() : Promise.resolve()).then(res, res);
+      if (main.complete) go(); else { main.addEventListener("load", go, { once: true }); main.addEventListener("error", res, { once: true }); }
+    });
+    Promise.all(fits.concat(loaded)).then(show);
+    setTimeout(show, 9000);                              /* never leave a tile hidden if something is very slow */
+  });
+}
+function applyFit(img, im) {
+  const iw = im.naturalWidth, ih = im.naturalHeight; if (!iw || !ih) return;
+  const cw = iw, ch = ih;
+  const c = document.createElement("canvas"); c.width = cw; c.height = ch;
+  const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, cw, ch);
+  const d = g.getImageData(0, 0, cw, ch).data;
+  const at = (x, y) => { const i = (y * cw + x) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
+  const cs = [at(0, 0), at(cw - 1, 0), at(0, ch - 1), at(cw - 1, ch - 1)];
+  let isItem;
+  if (cs.every(p => p[3] < 20)) {
+    isItem = i => d[i + 3] > 40;                      /* transparent background: the item is whatever is opaque */
+  } else if (cs.every(p => p[3] > 240 && Math.max(p[0], p[1], p[2]) < 80)) {
+    const bg = [0, 1, 2].map(k => cs.reduce((a, p) => a + p[k], 0) / 4);
+    if (cs.some(p => Math.abs(p[0] - bg[0]) + Math.abs(p[1] - bg[1]) + Math.abs(p[2] - bg[2]) > 50)) return;
+    isItem = i => d[i + 3] > 40 && Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]) > 45;  /* dark background */
+  } else return;                                       /* full-bleed photo: leave it alone */
+  const col = new Uint16Array(cw), row = new Uint16Array(ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (isItem((y * cw + x) * 4)) { col[x]++; row[y]++; }
+  const first = a => a.findIndex(n => n >= 2), last = a => { for (let i = a.length - 1; i >= 0; i--) if (a[i] >= 2) return i; return -1; };
+  const x0 = first(col), x1 = last(col), y0 = first(row), y1 = last(row);
+  if (x0 < 0 || y0 < 0 || x1 <= x0 || y1 <= y0) return;
+  const fx0 = x0 / cw, fx1 = (x1 + 1) / cw, fy0 = y0 / ch, fy1 = (y1 + 1) / ch;
+  if ((fx1 - fx0) < .05 || (fy1 - fy0) < .05) return;
+  /* work in tile units (tile = 1 x 1); the photo is letterboxed inside the tile (object-fit: contain) */
+  const a = iw / ih, dw = a >= 1 ? 1 : a, dh = a >= 1 ? 1 / a : 1;
+  const w = (fx1 - fx0) * dw, h = (fy1 - fy0) * dh;
+  const cx = .5 + ((fx0 + fx1) / 2 - .5) * dw, cy = .5 + ((fy0 + fy1) / 2 - .5) * dh;
+  const z = Math.min(FIT_MAX, Math.max(FIT_MIN, FIT / Math.max(w, h)));
+  img.style.transition = "none";
+  img.style.setProperty("--z", z.toFixed(3));
+  img.style.setProperty("--tx", (z * (.5 - cx) * 100).toFixed(2) + "%");
+  img.style.setProperty("--ty", (z * (.5 - cy) * 100).toFixed(2) + "%");
+  void img.offsetWidth; img.style.transition = "";
+}
+/* ---- lookbook: pack the photos into even columns ----
+   Each photo is measured (its proportions are known up front) and told how many 2px rows to span. */
+function initLook() { layoutLook(); loadLookCsv(); }
+
+/* ---- lookbook from assets/lookbook.csv ----
+   Columns: order, image, size, alt, show (width, height and note are optional). One row = one photo.
+   "image" is a file in the theme assets (looked up next to the CSV) or a full https:// address.
+   Photos are sorted by "order" (rows without a number keep their position in the file). show = no hides a row. size = 2 (or wide) = full row. */
+function parseCSV(t) {
+  t = t.replace(/^﻿/, "");
+  const head = t.split(/\r?\n/, 1)[0] || "", d = head.includes(",") ? "," : head.includes(";") ? ";" : head.includes("\t") ? "\t" : ",";
+  const rows = []; let row = [], f = "", q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === d) { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && t[i + 1] === "\n") i++; row.push(f); f = ""; rows.push(row); row = []; }
+    else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim() !== ""));
+}
+async function loadLookCsv() {
+  const g = $("#lookGrid"); if (!g || !g.dataset.csv || g.dataset.csvLoaded) return;
+  g.dataset.csvLoaded = "1";
+  let rows = [];
+  try { const r = await fetch(g.dataset.csv, { credentials: "same-origin" }); if (r.ok) rows = parseCSV(await r.text()); } catch (e) {}
+  if (!g.isConnected) return;                            /* the visitor already moved to another page */
+  const alias = { image: "image", file: "image", filename: "image", photo: "image", picture: "image", url: "image", src: "image",
+    order: "order", position: "order", sort: "order", size: "size", alt: "alt", description: "alt", caption: "alt",
+    show: "show", visible: "show", display: "show", width: "width", height: "height" };
+  const head = (rows.shift() || []).map(h => alias[h.trim().toLowerCase().replace(/[\s_-]+/g, "")] || "");
+  const base = new URL(g.dataset.csv, location.href);
+  const list = [];
+  rows.forEach((r, k) => {
+    const o = {}; head.forEach((h, c) => { if (h && o[h] === undefined) o[h] = (r[c] || "").trim(); });
+    if (!o.image) return;
+    if (/^(no|n|false|0|hide|hidden|off)$/i.test(o.show || "")) return;
+    const ord = parseFloat(o.order);
+    list.push({ o, k, key: isNaN(ord) ? k + 1 : ord });
+  });
+  list.sort((a, b) => a.key - b.key || a.k - b.k);
+  let n = $$(".look-i", g).length, redo = 0;
+  const relayout = () => { clearTimeout(redo); redo = setTimeout(layoutLook, 60); };
+  list.forEach(({ o }) => {
+    let src = o.image;
+    if (!/^(https?:)?\/\//i.test(src) && src[0] !== "/") { const u = new URL(src, base); u.search = base.search; src = u.href; }
+    const w = parseFloat(o.width), h = parseFloat(o.height);
+    const fig = document.createElement("figure");
+    fig.className = "look-i" + (/^(2|wide)$/i.test(o.size || "") ? " wide" : "");
+    fig.style.setProperty("--i", n); fig.style.setProperty("--ar", w > 0 && h > 0 ? (w / h).toFixed(4) : ".8");
+    const im = new Image();
+    im.alt = o.alt || "Lookbook photo"; im.draggable = false; im.decoding = "async";
+    im.loading = n < 4 ? "eager" : "lazy"; im.sizes = fig.classList.contains("wide") ? "100vw" : "50vw";
+    if (w > 0 && h > 0) { im.width = w; im.height = h; }
+    im.addEventListener("load", () => {
+      if (!(w > 0 && h > 0) && im.naturalWidth) fig.style.setProperty("--ar", (im.naturalWidth / im.naturalHeight).toFixed(4));
+      relayout();
+    });
+    im.src = src;
+    fig.appendChild(im); g.appendChild(fig); n++;
+  });
+  const c = $("#lookCount"); if (c) c.textContent = n + (n === 1 ? " look" : " looks");
+  const e = $("#lookEmpty"); if (e) e.hidden = n > 0;
+  layoutLook();
+}
+function layoutLook() {
+  const g = $("#lookGrid"); if (!g) return;
+  g.classList.remove("is-masonry");
+  const gap = parseFloat(getComputedStyle(g).columnGap) || 0;
+  const items = $$(".look-i", g), hs = items.map(el => el.offsetHeight);   /* layout height, unaffected by the fade-in animation */
+  items.forEach((el, k) => { el.style.gridRowEnd = "span " + Math.max(1, Math.ceil((hs[k] + gap) / 2)); });
+  g.classList.add("is-masonry");
+}
+{ let t = 0; addEventListener("resize", () => { clearTimeout(t); t = setTimeout(layoutLook, 120); }); }
+
+function markNav() {
+  const norm = p => p.replace(/\/index\.html$/, "/").replace(/\.html$/, "").replace(/\/$/, "") || "/";
+  const path = norm(location.pathname);
+  $$(".hdr-nav a").forEach((a, k) => {
+    const p = norm(new URL(a.href, location.href).pathname);
+    const on = p === path || (k === 1 && /\/product-[^/]*$/.test(path));
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+}
+let stockHook = null;                                     /* set by the product page so live stock can repaint it */
+let coShip = null, coRates = null, coMode = "form", coDisc = null;       /* checkout: chosen shipping option, rates from /api/config, form or payment-result view */
+/* live courier prices (Admin → Live courier rates): quoted from the filled-in address; each option carries a signed token the server checks at payment.
+   Any problem falls back to the zone prices, so checkout never gets stuck. Orders from abroad can have one flat fee (also set in the Admin). */
+const COUR = window.H8_COURIER || {};
+let coCour = null, coCOpts = null, coCState = "idle", coCTimer = 0, coCSeq = 0;
+const courFlat = () => { const c = $("#oCountry"); return COUR.intl && c && c.value !== "Nigeria" ? COUR.intl.flat * 100 : null; };
+function courCustomer() {
+  const f = $("#coForm"); if (!f) return null;
+  const d = Object.fromEntries(new FormData(f)), t = x => String(x || "").trim();
+  return { name: [d.first, d.last].map(t).filter(Boolean).join(" "), email: t(d.email), phone: t(d.phone), address: [d.address, d.apt].map(t).filter(Boolean).join(", "), city: t(d.city), state: d.state || "", country: d.country, zip: d.zip || "" };
+}
+function fetchCourier(now) {
+  if (!COUR.on) return;
+  clearTimeout(coCTimer); coCour = null; coCOpts = null;
+  const d = courCustomer();
+  if (!d || d.country !== "Nigeria" || !CART.length || !["name", "email", "phone", "address", "city", "state"].every(k => d[k]) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) { coCState = "idle"; renderShip(); return; }
+  coCState = "loading"; renderShip();
+  const my = ++coCSeq;
+  coCTimer = setTimeout(async () => {
+    try {
+      const r = await apiJson("/api/courier", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items: CART.map(l => ({ id: l.id, q: l.q })), customer: d }) });
+      if (my !== coCSeq) return;
+      if (r.ok && r.j.options && r.j.options.length) { coCOpts = r.j.options; coCour = coCOpts[0]; coCState = "ready"; } else coCState = "none";
+    } catch (e) { if (my !== coCSeq) return; coCState = "none"; }
+    renderShip();
+  }, now ? 0 : 700);
+}
+const STATES = ["Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT (Abuja)", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos", "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara"];
+/* delivery countries: Nigeria first (the default), then the countries with their own shipping price, then everyone else */
+const COUNTRIES = ["Nigeria", "United States", "Canada", "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Australia", "Austria", "Azerbaijan", "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi", "Cambodia", "Cameroon", "Cape Verde", "Central African Republic", "Chad", "Chile", "China", "Colombia", "Comoros", "Congo (DRC)", "Congo (Republic)", "Costa Rica", "Côte d’Ivoire", "Croatia", "Cuba", "Cyprus", "Czechia", "Denmark", "Djibouti", "Dominica", "Dominican Republic", "Ecuador", "Egypt", "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia", "Fiji", "Finland", "France", "Gabon", "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau", "Guyana", "Haiti", "Honduras", "Hong Kong", "Hungary", "Iceland", "India", "Indonesia", "Iraq", "Ireland", "Israel", "Italy", "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya", "Kuwait", "Kyrgyzstan", "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania", "Luxembourg", "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Mauritania", "Mauritius", "Mexico", "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar", "Namibia", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "North Macedonia", "Norway", "Oman", "Pakistan", "Palestine", "Panama", "Papua New Guinea", "Paraguay", "Peru", "Philippines", "Poland", "Portugal", "Puerto Rico", "Qatar", "Romania", "Russia", "Rwanda", "Saint Lucia", "Samoa", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia", "Somalia", "South Africa", "South Korea", "South Sudan", "Spain", "Sri Lanka", "Sudan", "Suriname", "Sweden", "Switzerland", "Taiwan", "Tajikistan", "Tanzania", "Thailand", "Togo", "Trinidad and Tobago", "Tunisia", "Turkey", "Turkmenistan", "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "Uruguay", "Uzbekistan", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"];
+const CA_PROVINCES = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Northwest Territories", "Nova Scotia", "Nunavut", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Yukon"];
+const US_STATES = ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "District of Columbia", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming"];
+/* which shipping prices apply to an address (the server checks this again, so it can't be bent from the browser) */
+function coZones(country, state) {
+  if (country === "Nigeria") return state === "Lagos" ? ["mainland", "island"] : state === "FCT (Abuja)" ? ["abuja"] : state === "Rivers" ? ["ph"] : ["outside"];
+  if (country === "Canada") return [state === "Saskatchewan" ? "canada_sk" : "canada"];
+  if (country === "United States") return ["usa"];
+  return ["intl"];
+}
+function initPage() { markNav(); initProduct(); initGallery(); initCheckout(); initSearchPage(); initShop(); initTrack(); setHeroSite(); applyCurrency(); fitPics(); initLook(); if (document.readyState === "complete") loadHero(); }
+initPage();
+
+/* ---- order tracking page (track.html). Lives here, not inline in the page, because internal links swap only <main> and never run page scripts ---- */
+function initTrack() {
+ if (!document.getElementById('trackForm')) return;
+ const g=id=>document.getElementById(id), form=g('trackForm'), msg=g('tMsg'), btn=g('tGo'), out=g('trackResult');
+ const esc=x=>String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const money=c=>'\u20A6'+(Number(c||0)/100).toLocaleString('en-NG',{maximumFractionDigits:2});
+ const when=d=>{if(!d)return '';const t=new Date(d);return isNaN(t)?'':t.toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});};
+ const q=new URLSearchParams(location.search);
+ let last=null;
+ const say=(t,bad)=>{msg.textContent=t||'';msg.className='form-msg'+(t?' show':'')+(bad?' bad':'');};
+ const HEAD={PROCESSING:['We\u2019re preparing your order','Payment received. We\u2019ll email you the moment it ships.'],SHIPPED:['Your order is on its way','It has left us and is on the way to you.'],DELIVERED:['Delivered','Your order has been delivered. Thank you.']};
+ function render(o,stay){
+  const h=HEAD[o.status]||HEAD.PROCESSING, sh=o.shipment;
+  const idx=o.status==='DELIVERED'?2:o.status==='SHIPPED'?1:0;
+  const steps='<ol class="trk-steps">'+o.steps.map((s,i)=>'<li class="'+(s.done?'done':'')+(i===idx?' now':'')+'"><span class="dot" aria-hidden="true"></span><b>'+esc(s.label)+'</b><small>'+(s.done?esc(when(s.at)):'')+'</small></li>').join('')+'</ol>';
+  let ship='';
+  if(sh&&(sh.carrier||sh.trackingNumber||sh.trackingUrl||sh.note)){
+   ship='<div class="trk-card"><h3>Shipment</h3>'+(sh.carrier?'<p><span>Carrier</span><b>'+esc(sh.carrier)+'</b></p>':'')+(sh.trackingNumber?'<p><span>Tracking number</span><b class="trk-num">'+esc(sh.trackingNumber)+'</b></p>':'')+(sh.note?'<p class="trk-note">'+esc(sh.note)+'</p>':'')+(/^https:\/\//i.test(sh.trackingUrl||'')?'<a class="btn ghost" target="_blank" rel="noopener noreferrer" href="'+esc(sh.trackingUrl)+'">Track with the carrier \u2197</a>':'')+'</div>';
+  }
+  const lines=o.lines.map(l=>'<div class="trk-line"><div><b>'+esc(l.title)+'</b>'+(l.options&&l.options.length?'<small>'+l.options.map(x=>esc(x.name)+': '+esc(x.value)).join(' \u00b7 ')+'</small>':'')+'<small>Qty '+esc(l.q)+'</small></div><span>'+money(l.total)+'</span></div>').join('');
+  out.innerHTML='<section class="trk-box" tabindex="-1"><p class="trk-ref">Order <b>'+esc(o.reference)+'</b></p><h2>'+esc(h[0])+'</h2><p class="trk-sub">'+esc(h[1])+'</p>'+steps+ship+
+   '<div class="trk-card"><h3>Your items</h3>'+lines+'<div class="trk-line sum"><span>Subtotal</span><span>'+money(o.subtotal)+'</span></div><div class="trk-line sum"><span>'+esc(o.shippingLabel||'Shipping')+'</span><span>'+money(o.shipping)+'</span></div>'+(o.serviceFee?'<div class="trk-line sum"><span>Service fee</span><span>'+money(o.serviceFee)+'</span></div>':'')+'<div class="trk-line sum tot"><span>Total</span><span>'+money(o.total)+'</span></div></div>'+
+   '<div class="trk-card"><h3>Delivering to</h3><p>'+esc(o.name?o.name+' \u00b7 ':'')+esc(o.shipTo)+'</p></div>'+retCard(o)+
+   '<p class="trk-actions"><button class="btn ghost" type="button" id="tRefresh">Refresh status</button><a href="contact.html">Need help with this order?</a></p></section>';
+  const r=g('tRefresh');if(r)r.onclick=()=>last&&lookup(last,true);
+  wireReturn(o);
+  if(stay){const c=g('retCard');if(c)c.scrollIntoView({behavior:'smooth',block:'center'});}else{out.firstChild.focus({preventScroll:true});out.scrollIntoView({behavior:'smooth',block:'start'});}
+ }
+
+ /* returns & exchanges: only shown when the shop has switched them on (or this order already has a request) */
+ function retCard(o){
+  const R=o.returns; if(!R||(!R.on&&!R.request))return '';
+  const rq=R.request, kind=t=>t==='exchange'?'Exchange':'Refund';
+  let h='<div class="trk-card" id="retCard"><h3>Returns &amp; exchanges</h3>';
+  if(rq){
+   h+='<p><span>Your request</span><b>'+esc(kind(rq.type))+' · '+esc(rq.statusLabel)+'</b></p><p class="trk-note">'+rq.items.map(i=>esc(i.title)+' × '+esc(i.q)).join('<br>')+(rq.wanted?'<br>Wanted: '+esc(rq.wanted):'')+'</p>'+
+    (rq.message?'<p class="trk-note"><b>From us:</b> '+esc(rq.message)+'</p>':'')+
+    (rq.instructions?'<p><b>Send the items to:</b></p><p class="trk-note ret-addr">'+esc(rq.instructions)+'</p><p class="trk-note">Write your order number '+esc(o.reference)+' inside the parcel.</p>':'')+
+    (rq.status==='PENDING'?'<p class="trk-note">We read every request and reply by email, usually within a couple of days.</p>':'');
+  }
+  if(R.canRequest){
+   h+='<button class="btn ghost" type="button" id="retOpen">'+(rq?'Ask for another return or exchange':'Ask for a return or exchange')+'</button>'+
+    '<form id="retForm" class="ret-form" hidden novalidate>'+
+    '<p class="trk-note">You can ask within '+esc(R.days)+' days of delivery. Tell us what is wrong and we will reply by email.</p>'+
+    '<fieldset class="ret-set"><legend>What would you like?</legend><label class="ret-opt"><input type="radio" name="rtype" value="exchange" checked> Exchange for a different size or colour</label><label class="ret-opt"><input type="radio" name="rtype" value="refund"> Return for a refund</label></fieldset>'+
+    '<fieldset class="ret-set"><legend>Which items?</legend>'+R.items.map(i=>'<div class="ret-item"><label class="ret-opt"><input type="checkbox" name="ritem" value="'+esc(i.i)+'"> '+esc(i.title)+'</label>'+(i.q>1?'<select class="ret-q" data-q="'+esc(i.i)+'" aria-label="How many">'+Array.from({length:i.q},(_,k)=>'<option value="'+(k+1)+'">'+(k+1)+' of '+i.q+'</option>').join('')+'</select>':'')+'</div>').join('')+'</fieldset>'+
+    '<div class="fld sel"><select id="retReason" name="reason" required><option value="" selected disabled></option>'+R.reasons.map(x=>'<option>'+esc(x)+'</option>').join('')+'</select><label for="retReason">Reason</label></div>'+
+    '<div class="fld" id="retWantedWrap"><input id="retWanted" name="wanted" type="text" maxlength="120" placeholder=" " autocomplete="off"><label for="retWanted">What would you like instead? (size or colour)</label></div>'+
+    '<div class="fld"><textarea id="retNote" name="note" rows="3" maxlength="500" placeholder=" "></textarea><label for="retNote">Anything else we should know? (optional)</label></div>'+
+    '<p class="trk-note">If something arrived damaged or wrong, reply to our confirmation email with a photo.</p>'+
+    '<button class="btn" type="submit" id="retGo"><span class="lbl">Send request</span></button><p class="form-msg" id="retMsg" role="status" aria-live="polite"></p></form>';
+  }else if(R.why&&!(rq&&['PENDING','APPROVED','RECEIVED'].includes(rq.status))){h+='<p class="trk-note">'+esc(R.why)+'</p>';}
+  return h+'</div>';
+ }
+ function wireReturn(o){
+  const open=g('retOpen'),f=g('retForm'); if(!open||!f)return;
+  const wantedWrap=g('retWantedWrap'),rmsg=g('retMsg'),go=g('retGo');
+  const sync=()=>{const t=f.querySelector('input[name=rtype]:checked').value;wantedWrap.hidden=t!=='exchange';};
+  f.querySelectorAll('input[name=rtype]').forEach(r=>r.addEventListener('change',sync));sync();
+  open.onclick=()=>{f.hidden=!f.hidden;open.setAttribute('aria-expanded',String(!f.hidden));if(!f.hidden)f.scrollIntoView({behavior:'smooth',block:'nearest'});};
+  f.addEventListener('submit',async e=>{
+   e.preventDefault();
+   const say2=(t,bad)=>{rmsg.textContent=t||'';rmsg.className='form-msg'+(t?' show':'')+(bad?' bad':'');};
+   const type=f.querySelector('input[name=rtype]:checked').value, items=[...f.querySelectorAll('input[name=ritem]:checked')].map(c=>{const sel=f.querySelector('select[data-q="'+c.value+'"]');return {i:Number(c.value),q:sel?Number(sel.value):1};});
+   if(!items.length){say2('Tick the item or items you want to send back.',true);return;}
+   if(!g('retReason').value){say2('Choose a reason.',true);return;}
+   if(type==='exchange'&&!g('retWanted').value.trim()){say2('Tell us what you would like instead.',true);return;}
+   go.disabled=true;go.querySelector('.lbl').textContent='Sending…';say2('');
+   try{
+    const r=await fetch('/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({},last,{action:'return',type,items,reason:g('retReason').value,wanted:g('retWanted').value.trim(),note:g('retNote').value.trim()}))});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok||!j.order){say2(j.error||'We could not send that. Please try again.',true);return;}
+    render(j.order,true);
+   }catch(x){say2('We could not reach the shop. Check your connection and try again.',true);}
+   finally{go.disabled=false;const l=go.querySelector('.lbl');if(l)l.textContent='Send request';}
+  });
+ }
+ async function lookup(body,quiet){
+  btn.disabled=true;btn.querySelector('.lbl').textContent='Looking\u2026';say(quiet?'':'');
+  try{
+   const r=await fetch('/api/track',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const j=await r.json().catch(()=>({}));
+   if(!r.ok||!j.order){out.innerHTML='';say(j.error||'We couldn\u2019t look that up right now. Please try again.',true);return;}
+   last=body;say('');render(j.order);
+   if(history.replaceState&&body.token)history.replaceState(null,'','track.html');   /* keep the private link out of the address bar and history */
+  }catch(e){say('We couldn\u2019t reach the shop. Check your connection and try again.',true);}
+  finally{btn.disabled=false;btn.querySelector('.lbl').textContent='Track order';}
+ }
+ form.addEventListener('submit',e=>{e.preventDefault();const reference=g('tRef').value.trim(),email=g('tEmail').value.trim();
+  if(!reference||!email){say('Enter your order number and email.',true);return;}lookup({reference,email});});
+ if(q.get('o'))g('tRef').value=q.get('o');
+ if(q.get('o')&&q.get('t'))lookup({reference:q.get('o'),token:q.get('t')});
+ else if(q.get('o'))g('tEmail').focus();
+}
+
+/* ---- shop page: the grid in shop.html is only a fallback; the real one is drawn from the live product list, so products added, edited,
+   re-ordered or removed in the admin show up here without redeploying ---- */
+function initShop() {
+  const head = $(".shop-head"), grid = $("main .grid"); if (!head || !grid || !Array.isArray(window.H8_PRODUCTS)) return;
+  grid.innerHTML = PRODS.length ? PRODS.map(cardHTML).join("") : '<p class="shop-empty">New products are on the way.</p>';
+  const c = $(".count", head); if (c) c.textContent = PRODS.length + (PRODS.length === 1 ? " product" : " products");
+}
+
+/* ---- product cards, built in the browser for the shop and search results ---- */
+function cardHTML(p, i) {
+  const alt = p.images.length > 1 && !p.mghg;
+  const low = !p.untracked && p.left > 0 && p.left <= lowN();
+  return '<a class="card' + (p.available ? "" : " is-sold") + (alt ? " has-alt" : "") + '" href="' + esc(p.url) + '" style="--i:' + i + '"><div class="pic"><div class="pic-track">' +
+    '<span class="slide"><img class="main" src="' + esc(p.images[0]) + '" alt="' + esc(p.title) + '" loading="lazy" width="800" height="800"></span>' +
+    (alt ? '<span class="slide"><img class="alt" src="' + esc(p.images[1]) + '" alt="" loading="lazy" width="800" height="800" aria-hidden="true"></span>' : "") + '</div>' +
+    (alt ? '<span class="pic-dots" aria-hidden="true"><i class="on"></i><i></i></span>' : "") +
+    (!p.available ? '<span class="sold"><span class="sr">' + (p.soon ? "Drops " + esc(dropDate(p.soon)) : "Sold out") + '</span><span class="tape" aria-hidden="true"><span class="tape-run">' + ('<b>' + (p.soon ? "Drops " + esc(dropDate(p.soon)) : "Sold out") + '</b><i></i>').repeat(16) + '</span></span></span>' : low ? '<span class="low"><span class="dot"></span>Only ' + p.left + ' left</span>' : "") +
+    (p.sale ? '<span class="sale-tag">-' + p.sale + '%</span>' : "") + '</div><h2>' + esc(p.title) + '</h2><span class="price"' + (p.pmin !== p.pmax ? ' data-pre="From "' : "") + ' data-cents="' + p.pmin + '">' + money(p.pmin) + '</span>' + (p.sale && p.wmin ? ' <s class="was" data-cents="' + p.wmin + '">' + money(p.wmin) + '</s>' : "") + '</a>';
+}
+function searchProducts(q) {
+  const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return PRODS.filter(p => { const hay = (p.title + " " + p.handle + " " + p.tags.join(" ") + " " + p.text).toLowerCase(); return terms.every(t => hay.includes(t)); });
+}
+function initSearchPage() {
+  const grid = $("#searchGrid"); if (!grid) return;
+  const q = (new URLSearchParams(location.search).get("q") || "").trim();
+  const input = $("#bigQ"); if (input) input.value = q;
+  const hits = q ? searchProducts(q) : [];
+  const c = $("#searchCount"), e = $("#searchEmpty");
+  if (c) { c.hidden = !q; c.textContent = hits.length + (hits.length === 1 ? " result" : " results"); }
+  grid.innerHTML = hits.map(cardHTML).join("");
+  if (e) { e.hidden = !q || hits.length > 0; e.textContent = "Nothing found for “" + q + "”."; }
+  fitPics(); applyCurrency();
+}
+
+/* ---- checkout: the server prices the order again, then the shopper pays on Paystack (the functions in /api) ---- */
+async function apiJson(url, opt) {
+  const r = await fetch(url, opt); let j = {};
+  try { j = await r.json(); } catch (e) {}
+  return { ok: r.ok, status: r.status, j };
+}
+async function loadRates() {
+  if (coRates) return coRates;
+  const r = await apiJson("/api/config"); if (!r.ok || !r.j.shipping) throw 0;
+  coRates = {}; r.j.shipping.forEach(x => { coRates[x.key] = x; }); if (typeof r.j.serviceFee === "number") SVC = r.j.serviceFee;
+  return coRates;
+}
+function renderTotals() {
+  const t = $("#coTotal"); if (!t) return;
+  const flat = courFlat(), sub = cartTotal(), ship = coCour ? coCour.kobo : flat !== null && coShip ? flat : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
+  const set = (el, c) => { el.dataset.cents = c; el.dataset.orig = money(c); el.textContent = money(c); };
+  set($("#coSub"), sub);
+  const fr = $("#coFeeRow"); if (fr) { fr.hidden = !SVC; set($("#coFee"), SVC); }
+  const dl = dealFor(sub), off = dl.off, dr = $("#coDiscRow");
+  if (dr) {
+    dr.hidden = !off;
+    if (off) { const da = $("#coDiscAmt"); da.dataset.cents = -off; da.dataset.orig = "\u2212" + money(off); da.textContent = da.dataset.orig; $("#coDiscLbl").textContent = dl.label; }
+  }
+  const gr = $("#coGiftRow"); if (gr) { gr.hidden = !dl.gift; const gt = $("#coGift"); if (gt) gt.textContent = dl.gift; }
+  if (coDisc && dl.bundleWins) discMsg("Your bundle deal saves more than this code, so we used the bundle.", "ok");
+  renderDiscount(sub);
+  const sa = $("#coShipAmt"); if (ship === null) { sa.removeAttribute("data-cents"); delete sa.dataset.orig; sa.textContent = "Calculated below"; } else set(sa, ship);
+  set($("#coGrand"), sub - off + SVC + (ship || 0));
+  applyCurrency();                                         /* also redraws the Pay button (paintPay) */
+}
+/* the "Discount code" box: either the entry field, or the applied code with a Remove link */
+function discMsg(text, kind) { const m = $("#coDiscMsg"); if (!m) return; m.textContent = text || ""; m.className = "co-disc-msg" + (kind ? " " + kind : ""); }
+function renderDiscount(sub) {
+  const form = $("#coDiscForm"), on = $("#coDiscOn"); if (!form || !on) return;
+  form.hidden = !!coDisc; on.hidden = !coDisc;
+  if (!coDisc) return;
+  $("#coDiscTag").textContent = coDisc.code;
+  const need = (coDisc.minSubtotal || 0) - (sub == null ? cartTotal() : sub);
+  $("#coDiscWhat").textContent = need > 0 ? "Add " + money(need) + " more to use this code" : (coDisc.type === "percent" ? coDisc.value + "% off your items" : money(coDisc.value) + " off your items");
+}
+function removeDiscount(say) {
+  coDisc = null; discMsg(say || "", say ? "err" : ""); renderTotals();
+  const i = $("#oDisc"); if (i && !say) i.focus();
+}
+async function applyDiscount() {
+  const inp = $("#oDisc"), go = $("#coDiscGo"); if (!inp || !go || go.dataset.busy) return;
+  const code = inp.value.trim();
+  if (!code) { discMsg("Enter a discount code.", "err"); inp.focus(); return; }
+  if (!CART.length) { discMsg("Your cart is empty.", "err"); return; }
+  go.dataset.busy = "1"; go.disabled = true; const was = go.textContent; go.textContent = "Checking…"; discMsg("");
+  try {
+    const r = await apiJson("/api/discount", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code, items: CART.map(l => ({ id: l.id, q: l.q })) }) });
+    if (r.ok && r.j.rule) { coDisc = r.j.rule; inp.value = ""; discMsg("Code applied.", "ok"); renderTotals(); }
+    else discMsg(r.j.error || "That code didn’t work. Please try again.", "err");
+  } catch (err) { discMsg("We couldn’t check that code. Check your connection and try again.", "err"); }
+  delete go.dataset.busy; go.disabled = false; go.textContent = was;
+}
+function renderShip() {
+  const box = $("#coShip"), sel = $("#oState"), cty = $("#oCountry"); if (!box || !sel || !cty) return;
+  const country = cty.value, needsRegion = country === "Nigeria" || country === "Canada" || country === "United States";
+  if (needsRegion && !sel.value) { coShip = null; box.innerHTML = '<p class="ship-hint">Choose your ' + (country === "Canada" ? "province" : "state") + ' to see shipping options.</p>'; }
+  else if (!coRates) box.innerHTML = '<p class="ship-hint">Loading shipping options…</p>';
+  else if (COUR.on && country === "Nigeria" && (coCState === "loading" || (coCState === "ready" && coCOpts))) {
+    const keys = coZones(country, sel.value); if (!keys.includes(coShip)) coShip = keys[0];   /* the zone is still sent: the server checks it against the address */
+    if (coCState === "loading") box.innerHTML = '<p class="ship-hint">Getting live delivery prices for your address…</p>';
+    else box.innerHTML = coCOpts.map((o, i) => '<label class="ship-opt' + (coCour === o ? " on" : "") + (coCOpts.length < 2 ? " solo" : "") + '"><input type="radio" name="courier" value="' + i + '"' + (coCour === o ? " checked" : "") + '><span class="dot" aria-hidden="true"></span><span class="nm">' + esc(o.name) + (o.eta ? ' <small class="eta">' + esc(o.eta) + "</small>" : "") + '</span><b data-cents="' + o.kobo + '">' + money(o.kobo) + "</b></label>").join("") + '<p class="ship-hint">Prices come straight from the courier for your address.</p>';
+  }
+  else if (courFlat() !== null) {
+    const keys = coZones(country, sel.value); if (!keys.includes(coShip)) coShip = keys[0];
+    box.innerHTML = '<label class="ship-opt on solo"><input type="radio" name="ship" value="' + esc(coShip) + '" checked><span class="dot" aria-hidden="true"></span><span class="nm">International delivery</span><b data-cents="' + courFlat() + '">' + money(courFlat()) + "</b></label>";
+  }
+  else {
+    const keys = coZones(country, sel.value);
+    if (!keys.includes(coShip)) coShip = keys[0];
+    box.innerHTML = keys.map(k => { const r = coRates[k]; return '<label class="ship-opt' + (coShip === k ? " on" : "") + (keys.length < 2 ? " solo" : "") + '"><input type="radio" name="ship" value="' + k + '"' + (coShip === k ? " checked" : "") + '><span class="dot" aria-hidden="true"></span><span class="nm">' + esc(r.label) + '</span><b data-cents="' + r.kobo + '">' + money(r.kobo) + '</b></label>'; }).join("");
+  }
+  renderTotals();
+}
+function renderCheckout() {
+  const box = $("#coLines"); if (!box || coMode === "result") return;
+  const n = cartCount();
+  box.innerHTML = n ? CART.map(l => {
+    const { p, v } = VAR[l.id], tot = v.p * l.q;
+    return '<div class="co-line"><img src="' + esc(p.images[0]) + '" alt="" width="76" height="76"><div><b>' + esc(p.title) + '</b><span class="opt-chips">' +
+      p.options.map((o, k) => '<span class="opt-chip"><i>' + esc(optText(o, "name")) + '</i>' + esc(optText(v.o[k], "value")) + '</span>').join("") + '</span>' + (p.made ? '<span class="made-note">' + esc(madeNote(p)) + '</span>' : "") + '<span class="co-q">Qty ' + l.q + '</span></div>' +
+      '<span class="co-p">' + (v.w ? '<s class="was" data-cents="' + v.w * l.q + '">' + money(v.w * l.q) + '</s> ' : "") + '<span data-cents="' + tot + '">' + money(tot) + '</span></span></div>';
+  }).join("") : '<p class="tx">Your cart is empty.</p><a class="btn" href="shop.html">Shop all</a>';
+  const t = $("#coTotal"); if (t) t.hidden = !n;
+  const f = $("#coForm"); if (f) f.hidden = !n;
+  renderTotals();
+}
+/* the shop said some items are short: trim the cart to what is really left */
+function applyShort(short) {
+  (short || []).forEach(x => { const e = VAR[x.id]; if (e) { e.v.s = x.available; e.v.a = x.available > 0; } });
+  trimCartToStock(); saveCart(); renderCart();
+}
+async function verifyPayment(ref, tries = 0) {
+  const box = $("#coResult"), f = $("#coForm"); if (!box) return;
+  $("#coLines").hidden = true; $("#coTotal").hidden = true; f.hidden = true; box.hidden = false;
+  if (!tries) box.innerHTML = '<p class="co-wait">Confirming your payment…</p>';
+  let r; try { r = await apiJson("/api/verify?reference=" + encodeURIComponent(ref)); } catch (e) { r = { ok: false, j: {} }; }
+  if ($("#coResult") !== box) return;                      /* the shopper moved to another page meanwhile */
+  const j = r.j || {};
+  const money2 = c => money(c);
+  if (r.ok && j.status === "success") {
+    CART = []; saveCart(); renderCart();
+    box.innerHTML = '<div class="co-done"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M7.5 12.5l3 3 6-7"/></svg><h2>Payment received</h2>' +
+      '<p>Thank you' + (j.name ? ', ' + esc(String(j.name).split(" ")[0]) : "") + '. Your order is confirmed and we’re getting it ready.</p>' +
+      '<p class="co-ref">Order number<b>' + esc(j.reference) + '</b></p>' +
+      '<div class="co-done-lines">' + (j.lines || []).map(l => '<div class="co-line slim"><div><b>' + esc(l.title) + '</b><span class="opt-chips">' + (l.options || []).map(o => '<span class="opt-chip"><i>' + esc(o.name) + '</i>' + esc(o.value) + '</span>').join("") + '</span><span class="co-q">Qty ' + l.q + '</span></div><span class="co-p">' + money2(l.total) + '</span></div>').join("") + '</div>' +
+      '<div class="co-sum"><div class="co-sum-r"><span>Subtotal</span><b>' + money2(j.subtotal) + '</b></div>' + (j.discount ? '<div class="co-sum-r co-sum-d"><span>' + (/^Bundle:/.test(j.discount.code) ? esc(j.discount.code) : 'Discount (' + esc(j.discount.code) + ')') + '</span><b>\u2212' + money2(j.discount.amount) + '</b></div>' : '') + (j.fee ? '<div class="co-sum-r"><span>Service fee</span><b>' + money2(j.fee) + '</b></div>' : '') + '<div class="co-sum-r"><span>' + esc(j.shippingLabel || "Shipping") + '</span><b>' + money2(j.shipping) + '</b></div><div class="co-sum-r co-sum-t"><span>Total paid</span><b>' + money2(j.total) + '</b></div></div>' +
+      '<p class="co-note">We’ve emailed you a confirmation. Keep your order number. You can follow this order any time.</p><p class="co-note co-spam"><b>Can’t see our email?</b> Check your spam or junk folder (it can take a few minutes to arrive). If it’s there, mark it “Not spam” so our shipping updates reach your inbox.</p><a class="btn" href="' + esc(j.trackPath || "track.html") + '">Track this order</a> <a class="btn ghost" href="shop.html">Continue shopping</a></div>';
+    return;
+  }
+  if (r.ok && /^(abandoned|failed|reversed)$/.test(j.status)) {
+    box.innerHTML = '<div class="co-done"><h2>Payment not completed</h2><p>No money was taken. Your cart is still saved, so you can try again.</p><a class="btn" href="checkout.html">Back to checkout</a></div>'; return;
+  }
+  if (r.ok && tries < 6) { setTimeout(() => verifyPayment(ref, tries + 1), 2500); return; }   /* still processing */
+  box.innerHTML = '<div class="co-done"><h2>We’re still confirming your payment</h2><p>If you were charged, don’t worry: your order will come through on its own within a few minutes. Quote reference <b>' + esc(ref) + '</b> if you need to contact us.</p><button class="btn" type="button" id="coRetry">Check again</button></div>';
+  const rb = $("#coRetry"); if (rb) rb.addEventListener("click", () => verifyPayment(ref, 0));
+}
+function initCheckout() {
+  const f = $("#coForm"); if (!f) return;
+  coShip = null; coMode = "form";
+  const q = new URLSearchParams(location.search), ref = q.get("reference") || q.get("trxref");
+  if (ref) { coMode = "result"; verifyPayment(ref); return; }
+  const sel = $("#oState"), cty = $("#oCountry");
+  cty.innerHTML = COUNTRIES.map((x, k) => (k === 3 ? '<option disabled>──────────</option>' : "") + '<option' + (k === 0 ? " selected" : "") + '>' + esc(x) + '</option>').join("");
+  /* the state box follows the country: Nigerian states, Canadian provinces, US states, or a free text box for everywhere else */
+  const fillRegion = () => {
+    const c = cty.value, list = c === "Nigeria" ? STATES : c === "Canada" ? CA_PROVINCES : c === "United States" ? US_STATES : null;
+    const prev = sel.value;
+    $("#oStateWrap").hidden = !list; sel.required = !!list;
+    $("#oRegionWrap").hidden = !!list;
+    $("#oStateLbl").textContent = c === "Canada" ? "Province" : "State";
+    sel.innerHTML = '<option value="" selected disabled></option>' + (list || []).map(x => '<option' + (x === prev ? " selected" : "") + '>' + esc(x) + '</option>').join("");
+    const home = c === "Nigeria"; $("#oZip").required = !home; $("#oZipLbl").textContent = home ? "Postal code (optional)" : "Postal / ZIP code";
+    $("label", $("#oRegionWrap")).textContent = "State / region (optional)";
+  };
+  fillRegion();
+  renderCheckout();
+  cty.addEventListener("change", () => { fillRegion(); coCour = null; renderShip(); });
+  sel.addEventListener("change", renderShip);
+  $("#coShip").addEventListener("change", e => { if (e.target.name === "ship") { coShip = e.target.value; coCour = null; renderShip(); } else if (e.target.name === "courier") { coCour = coCOpts[+e.target.value]; renderShip(); } });
+  f.addEventListener("change", e => { if (COUR.on && ["first", "last", "email", "phone", "address", "apt", "city", "state", "country", "zip"].includes(e.target.name)) fetchCourier(); });
+  /* discount code: Enter in the box applies the code (it must never submit the payment form) */
+  coDisc = null;
+  $("#coDiscGo").addEventListener("click", applyDiscount);
+  $("#coDiscX").addEventListener("click", () => removeDiscount());
+  $("#oDisc").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); applyDiscount(); } });
+  $("#oDisc").addEventListener("input", () => discMsg(""));
+  loadRates().then(renderShip).catch(() => { $("#coShip").innerHTML = '<p class="ship-hint err">We couldn’t load the shipping options. Refresh the page to try again.</p>'; });
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    if (f.dataset.busy || !CART.length) return;
+    const msg = $(".form-msg", f), btn = $('button[type="submit"]', f), lbl = $(".lbl", btn);
+    const say = (t, ok) => { msg.textContent = t; msg.classList.toggle("ok", ok); msg.classList.toggle("err", !ok); msg.classList.remove("show"); void msg.offsetWidth; msg.classList.add("show"); };
+    const listed = !$("#oStateWrap").hidden;
+    if (coCState === "loading") { say("One moment, we are still getting your delivery prices.", false); return; }
+    if ((listed && !sel.value) || !coShip) { say(listed ? "Choose your " + (cty.value === "Canada" ? "province" : "state") + " so we can work out shipping." : "Choose your country so we can work out shipping.", false); (listed ? sel : cty).focus(); return; }
+    const d = Object.fromEntries(new FormData(f));
+    const body = { items: CART.map(l => ({ id: l.id, q: l.q })), shipping: coShip, courier: coCour ? coCour.token : undefined, discountCode: coDisc ? coDisc.code : "", customer: { name: [d.first, d.last].map(x => (x || "").trim()).filter(Boolean).join(" "), email: d.email, phone: d.phone, address: [d.address, d.apt].map(x => (x || "").trim()).filter(Boolean).join(", "), city: d.city, state: listed ? d.state : (d.region || ""), country: d.country, zip: d.zip || "", notes: d.notes } };
+    f.dataset.busy = "1"; btn.disabled = true; lbl.textContent = "Taking you to Paystack"; msg.classList.remove("show", "ok", "err"); msg.textContent = "";
+    const optIn = (d.optEmail || d.optSms) ? apiJson("/api/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "newsletter", page: "checkout", email: d.optEmail ? String(d.email || "").trim() : "", phone: d.optSms ? String(d.phone || "").trim() : "" }) }).catch(() => {}) : null;
+    try {
+      const r = await apiJson("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, body, { src: window.H8Src ? window.H8Src() : undefined })) });
+      if (r.ok && r.j.url) { if (optIn) await Promise.race([optIn, wait(1500)]); location.href = r.j.url; return; }             /* the cart stays until the payment is confirmed */
+      if (r.j.short) applyShort(r.j.short);
+      if (r.j.discountInvalid) removeDiscount(r.j.error);        /* the code stopped being valid (expired, used up…) since it was applied */
+      say(r.j.error || "That didn’t go through. Try again in a moment.", false);
+      if (coCour && /delivery option|delivery price|cart or address/i.test(r.j.error || "")) fetchCourier(true);
+    } catch (err) { say("We couldn’t reach the shop. Check your connection and try again.", false); }
+    delete f.dataset.busy; btn.disabled = false; renderTotals();
+  });
+}
+function setHeroSite() {
+  const s = $(".hero-foot .site"); if (s && !s.textContent.trim()) s.textContent = location.hostname.replace(/^www\./, "") || "h8te";
+}
+
+
+/* ---- hero spotlight follows the cursor (mouse devices only; the CSS glow reads --mx / --my) ---- */
+(() => {
+  if (!matchMedia("(hover:hover) and (pointer:fine)").matches || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  let tx = 50, ty = 42, x = 50, y = 42, raf = 0;
+  const tick = () => {
+    x += (tx - x) * .09; y += (ty - y) * .09;
+    const st = $(".hero-stage"); if (st) { st.style.setProperty("--mx", x + "%"); st.style.setProperty("--my", y + "%"); }
+    raf = Math.abs(tx - x) > .05 || Math.abs(ty - y) > .05 ? requestAnimationFrame(tick) : 0;
+  };
+  addEventListener("pointermove", e => {
+    const st = $(".hero-stage"); if (!st) return;
+    const r = st.getBoundingClientRect(); if (!r.width || !r.height) return;
+    tx = (e.clientX - r.left) / r.width * 100; ty = (e.clientY - r.top) / r.height * 100;
+    if (!raf) raf = requestAnimationFrame(tick);
+  }, { passive: true });
+})();
+
+/* ---- product image viewer: click a photo to see it large ---- */
+(() => {
+  let box, img, count, shots = [], idx = 0, openerFocus = null;
+  const big = u => u.replace(/([?&])width=\d+/, "$1width=2400");
+  /* ---- zoom: pinch or double-tap (touch), click or scroll wheel (mouse), drag to pan while zoomed ---- */
+  const Z = { s: 1, x: 0, y: 0 }, MAXZ = 4;
+  let noClick = false;
+  const apply = live => {
+    img.style.transition = live ? "none" : "";
+    img.style.setProperty("--zs", Z.s.toFixed(3)); img.style.setProperty("--px", Z.x.toFixed(1) + "px"); img.style.setProperty("--py", Z.y.toFixed(1) + "px");
+    box.classList.toggle("zoomed", Z.s > 1.001);
+  };
+  const clamp = () => {   /* keep the photo covering the screen: it can be dragged, but never off into empty space */
+    const mx = Math.max(0, (img.offsetWidth * Z.s - box.clientWidth) / 2), my = Math.max(0, (img.offsetHeight * Z.s - box.clientHeight) / 2);
+    Z.x = Math.max(-mx, Math.min(mx, Z.x)); Z.y = Math.max(-my, Math.min(my, Z.y));
+  };
+  const resetZoom = instant => { Z.s = 1; Z.x = 0; Z.y = 0; apply(!!instant); if (instant) { void img.offsetWidth; img.style.transition = ""; } };
+  const zoomAt = (px, py, s2, live) => {   /* zoom so the point under the finger / cursor stays where it is */
+    s2 = Math.max(1, Math.min(MAXZ, s2));
+    const r = box.getBoundingClientRect(), ux = px - (r.left + r.width / 2), uy = py - (r.top + r.height / 2), k = s2 / Z.s;
+    Z.x = ux - (ux - Z.x) * k; Z.y = uy - (uy - Z.y) * k; Z.s = s2;
+    if (s2 <= 1.001) { Z.s = 1; Z.x = 0; Z.y = 0; }
+    clamp(); apply(live);
+  };
+  const build = () => {
+    box = document.createElement("div"); box.className = "lb"; box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-label", "Product images");
+    box.innerHTML = '<button class="lb-x" type="button" aria-label="Close image"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button>' +
+      '<button class="lb-nav prev" type="button" aria-label="Previous image">&lsaquo;</button><img class="lb-img" alt="" draggable="false">' +
+      '<button class="lb-nav next" type="button" aria-label="Next image">&rsaquo;</button><div class="lb-count" aria-live="polite"></div>';
+    document.body.appendChild(box);
+    img = $(".lb-img", box); count = $(".lb-count", box);
+    box.addEventListener("click", e => {
+      if (noClick) { noClick = false; return; }
+      if (e.target.closest(".lb-x")) close();
+      else if (e.target.closest(".prev")) show(idx - 1);
+      else if (e.target.closest(".next")) show(idx + 1);
+      else if (e.target !== img) close();
+    });
+    const pts = new Map(); let g = null, multi = false, lastTap = { t: 0, x: 0, y: 0 };
+    const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    box.addEventListener("pointerdown", e => {
+      if (e.target.closest("button")) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 1) g = { x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, wasZoomed: Z.s > 1.001 };
+      else { multi = true; if (g) g.moved = true; }
+    });
+    box.addEventListener("pointermove", e => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      if (pts.size >= 2) {                                   /* pinch */
+        const [a, b] = [...pts.values()], d0 = Math.hypot(a.x - b.x, a.y - b.y), m0 = mid(a, b);
+        p.x = e.clientX; p.y = e.clientY;
+        const d1 = Math.hypot(a.x - b.x, a.y - b.y), m1 = mid(a, b);
+        if (d0 > 0) zoomAt(m1.x, m1.y, Z.s * d1 / d0, true);
+        Z.x += m1.x - m0.x; Z.y += m1.y - m0.y; clamp(); apply(true);
+      } else if (g) {                                        /* one finger / mouse */
+        const dx = e.clientX - g.lx, dy = e.clientY - g.ly; g.lx = p.x = e.clientX; g.ly = p.y = e.clientY;
+        if (Math.hypot(e.clientX - g.x0, e.clientY - g.y0) > 6) g.moved = true;
+        if (Z.s > 1.001 && g.moved) { Z.x += dx; Z.y += dy; clamp(); apply(true); box.classList.add("dragging"); }
+      }
+    });
+    const end = e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId); box.classList.remove("dragging");
+      if (pts.size > 0) return;
+      const wasMulti = multi; multi = false;
+      if (Z.s < 1.05) resetZoom(false); else apply(false);
+      const gg = g; g = null; if (!gg) return;
+      if (wasMulti || gg.moved) {
+        noClick = true; setTimeout(() => { noClick = false; }, 60);
+        const dx = e.clientX - gg.x0, dy = e.clientY - gg.y0;
+        if (!wasMulti && !gg.wasZoomed && Z.s <= 1.001 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) show(idx + (dx < 0 ? 1 : -1));   /* swipe to the next photo */
+        return;
+      }
+      if (e.target.closest && e.target.closest(".lb-img")) {   /* tap: double-tap (touch) or single click (mouse) toggles zoom */
+        const now = Date.now(), dbl = e.pointerType === "mouse" || (now - lastTap.t < 320 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30);
+        lastTap = { t: now, x: e.clientX, y: e.clientY };
+        if (dbl) { lastTap.t = 0; if (Z.s > 1.001) resetZoom(false); else zoomAt(e.clientX, e.clientY, 2.5, false); }
+      }
+    };
+    box.addEventListener("pointerup", end); box.addEventListener("pointercancel", end);
+    box.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Z.s * Math.exp(-e.deltaY * (e.ctrlKey ? .01 : .002)), true); }, { passive: false });
+  };
+  const show = (i, first) => {
+    idx = (i + shots.length) % shots.length;
+    resetZoom(true);
+    const src = shots[idx];
+    if (first) img.src = src;
+    else { img.classList.add("swap"); const n = new Image(); n.onload = n.onerror = () => { img.src = src; requestAnimationFrame(() => img.classList.remove("swap")); }; n.src = src; }
+    img.alt = (shots.alts && shots.alts[idx]) || "";
+    count.textContent = (idx + 1) + " / " + shots.length;
+    [idx + 1, idx - 1].forEach(k => { const p = new Image(); p.src = shots[(k + shots.length) % shots.length]; });
+  };
+  const open = (i, imgs) => {
+    imgs = imgs || $$(".gal-s img"); if (!imgs.length) return;
+    if (!box) build();
+    shots = imgs.map(m => big(m.currentSrc || m.src)); shots.alts = imgs.map(m => m.alt);
+    box.classList.toggle("single", shots.length < 2);
+    openerFocus = document.activeElement;
+    document.documentElement.style.overflow = "hidden";
+    show(i, true); box.classList.add("on");
+    $(".lb-x", box).focus({ preventScroll: true });
+  };
+  const close = () => {
+    if (!box || !box.classList.contains("on")) return;
+    box.classList.remove("on"); document.documentElement.style.overflow = "";
+    const g = $("#gal"); if (g && g.clientWidth) g.scrollTo({ left: idx * g.clientWidth }); // gallery follows what you were looking at
+    if (openerFocus && openerFocus.focus) openerFocus.focus({ preventScroll: true });
+  };
+  document.addEventListener("click", e => {
+    const im = e.target.closest(".gal-s img, .look-i img"); if (!im) return;
+    const set = $$(im.closest(".look-i") ? ".look-i img" : ".gal-s img");
+    open(set.indexOf(im), set);
+  });
+  document.addEventListener("keydown", e => {
+    if (!box || !box.classList.contains("on")) return;
+    if (e.key === "Escape") { e.stopImmediatePropagation(); close(); }
+    else if (e.key === "ArrowRight") show(idx + 1);
+    else if (e.key === "ArrowLeft") show(idx - 1);
+    else if (e.key === "+" || e.key === "=") zoomAt(innerWidth / 2, innerHeight / 2, Z.s * 1.5, false);
+    else if (e.key === "-") zoomAt(innerWidth / 2, innerHeight / 2, Z.s / 1.5, false);
+    else if (e.key === "0") resetZoom(false);
+    else if (e.key === "Tab") { e.preventDefault(); $(".lb-x", box).focus(); }
+  }, true);
+  addEventListener("popstate", close);
+})();
+
+/* ---- cursor: the normal pointer with the logo riding alongside it (mouse devices only) ---- */
+(() => {
+  const el = $("#curLogo");
+  if (!el || !matchMedia("(hover:hover) and (pointer:fine)").matches) return;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let tx = -100, ty = -100, x = -100, y = -100, raf = 0, seen = false;
+  const OVER = "a[href], button, [role=button], [role=radio], input, select, label, summary, .card, .gal-s img, .look-i img";
+  const tick = () => {
+    x += (tx - x) * (calm ? 1 : .3); y += (ty - y) * (calm ? 1 : .3);
+    el.style.transform = "translate3d(" + (x + 13).toFixed(1) + "px," + (y + 15).toFixed(1) + "px,0)";
+    raf = Math.abs(tx - x) > .1 || Math.abs(ty - y) > .1 ? requestAnimationFrame(tick) : 0;
+  };
+  addEventListener("pointermove", e => {
+    if (e.pointerType && e.pointerType !== "mouse") return;
+    tx = e.clientX; ty = e.clientY;
+    if (!seen) { seen = true; x = tx; y = ty; el.classList.add("on"); }
+    el.classList.toggle("link", !!(e.target.closest && e.target.closest(OVER)));
+    if (!raf) raf = requestAnimationFrame(tick);
+  }, { passive: true });
+  addEventListener("pointerdown", () => el.classList.add("down"));
+  addEventListener("pointerup", () => el.classList.remove("down"));
+  document.documentElement.addEventListener("mouseleave", () => el.classList.remove("on"));
+  document.documentElement.addEventListener("mouseenter", () => { if (seen) el.classList.add("on"); });
+})();
+
+/* ---- shop grid (touch): dots follow the swipe between the front and back photo ---- */
+document.addEventListener("scroll", e => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains("pic-track")) return;
+  const i = Math.round(t.scrollLeft / (t.clientWidth || 1));
+  $$(".pic-dots i", t.parentNode).forEach((d, k) => d.classList.toggle("on", k === i));
+}, { capture: true, passive: true });
+
+/* ---- soft navigation: swaps the page content without reloading, so the music never restarts ----
+   A real reload only happens if the network request itself fails (or for checkout / account, which leave the site). */
+let navId = 0;
+async function go(url, push, keepScroll) {
+  const id = ++navId;
+  let d, finalUrl;
+  try {
+    const r = await fetch(url, { credentials: "same-origin", cache: keepScroll ? "reload" : "default" });
+    if (!(r.headers.get("content-type") || "").includes("text/html")) throw 0;
+    d = new DOMParser().parseFromString(await r.text(), "text/html");
+    if (!d.querySelector("main")) throw 0;
+    finalUrl = r.url;
+  } catch (e) { location.href = url; return; }
+  if (id !== navId) return;                              /* a newer click replaced this one */
+  showPage(d, finalUrl, push, keepScroll);
+}
+/* put a fetched page into the current one (the music, header and cart stay exactly as they are) */
+function showPage(d, finalUrl, push, keepScroll) {
+  const y = scrollY;
+  $("main").innerHTML = d.querySelector("main").innerHTML;
+  document.title = d.title; document.body.dataset.view = d.body.dataset.view;
+  setBadge(cartCount());                                  /* the fetched page's badge is always an empty one, so never copy it: show the real cart */
+  if (push) { try { history.pushState({}, "", finalUrl); } catch (e) {} }
+  setMenu(false); closeCart(false); closeSearch(false);
+  { const lb = $(".lb.on"); if (lb) { lb.classList.remove("on"); document.documentElement.style.overflow = ""; } }
+  scrollTo(0, keepScroll ? y : 0);
+  try { initPage(); } catch (e) { console.error(e); }   /* a script error on the new page must never cause a reload */
+  loadStock();                                           /* refresh the stock numbers on every page change */
+}
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[href]");
+  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.hasAttribute("download")) return;
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin) return;
+  if (u.pathname === location.pathname && u.search === location.search && u.hash) return;
+  e.preventDefault();
+  if (u.href === location.href) { setMenu(false); scrollTo({ top: 0, behavior: "smooth" }); return; }   /* already here */
+  go(u.href, true);
+});
+addEventListener("popstate", () => go(location.href, false));
+/* =====================================================================================================
+   SEARCH AND FORMS
+   ===================================================================================================== */
+
+/* ---- search: a panel that drops over the header, with live results as you type (searches assets/products.js) ---- */
+const srchEl = $("#searchPanel"), srchScrim = $("#srchScrim"), srchIn = $("#searchInput"), srchRes = $("#searchResults"), srchBody = $("#searchBody");
+let srchOpener = null, srchT = 0, srchLast = "", srchHideT = 0;
+const srchIsOpen = () => !!srchEl && srchEl.classList.contains("on");
+function openSearch() {
+  if (!srchEl || srchIsOpen()) return;
+  clearTimeout(srchHideT);
+  setMenu(false); if (cartIsOpen()) closeCart(false);
+  srchOpener = document.activeElement;
+  const root = document.documentElement;
+  if (!root.classList.contains("srch-open")) { root.style.setProperty("--sbw", Math.max(0, innerWidth - root.clientWidth) + "px"); root.classList.add("srch-open"); }
+  srchEl.classList.add("on"); srchScrim.classList.add("on"); srchEl.setAttribute("aria-hidden", "false");
+  setTimeout(() => srchIn.focus({ preventScroll: true }), 80);
+}
+function closeSearch(restore = true) {
+  if (!srchIsOpen()) return;
+  srchEl.classList.remove("on"); srchScrim.classList.remove("on"); srchEl.setAttribute("aria-hidden", "true");
+  clearTimeout(srchHideT); srchHideT = setTimeout(() => document.documentElement.classList.remove("srch-open"), 480);
+  if (restore && srchOpener && srchOpener.isConnected && srchOpener.focus) srchOpener.focus({ preventScroll: true });
+}
+function predict(q) {
+  q = q.trim();
+  if (!q) { srchRes.innerHTML = ""; srchLast = ""; return; }
+  if (q === srchLast) return;
+  srchLast = q;
+  const hits = searchProducts(q);
+  srchRes.innerHTML = '<div class="ps">' + (hits.length
+    ? '<ul class="ps-list">' + hits.slice(0, 6).map((p, i) => '<li style="--i:' + i + '"><a class="ps-item" href="' + p.url + '"><span class="ps-pic"><img src="' + esc(p.images[0]) + '" alt="" width="72" height="72" loading="lazy"></span><span class="ps-t">' + esc(p.title) + '</span><span class="ps-p" data-cents="' + p.pmin + '">' + money(p.pmin) + '</span></a></li>').join("") +
+      '</ul><a class="ps-all" href="search.html?q=' + encodeURIComponent(q) + '">See all results</a>'
+    : '<p class="ps-none">Nothing found for “' + esc(q) + '”.</p>') + '</div>';
+  applyCurrency();
+}
+if (srchEl) {
+  srchIn.addEventListener("input", () => { clearTimeout(srchT); srchT = setTimeout(() => predict(srchIn.value), 120); });
+  $("#searchForm").addEventListener("submit", e => {
+    e.preventDefault();
+    const q = srchIn.value.trim(); if (!q) { srchIn.focus(); return; }
+    closeSearch(false); go("search.html?q=" + encodeURIComponent(q), true);
+  });
+  srchEl.addEventListener("keydown", e => {                    /* keep Tab inside the open panel */
+    if (e.key !== "Tab") return;
+    const f = $$("a[href], button, input", srchEl).filter(x => !x.disabled && x.offsetParent !== null); if (!f.length) return;
+    if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f[f.length - 1].focus(); }
+    else if (!e.shiftKey && document.activeElement === f[f.length - 1]) { e.preventDefault(); f[0].focus(); }
+  });
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-search]"); if (!b || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault(); if (b.dataset.search === "close") closeSearch(); else openSearch();
+}, true);
+document.addEventListener("keydown", e => { if (e.key === "Escape" && srchIsOpen()) closeSearch(); });
+addEventListener("pageshow", e => {
+  setBadge(cartCount());
+  if (e.persisted) {                                       /* back/forward cache: the page is shown as it was left, so refresh the cart and unstick checkout */
+    closeSearch(false); document.documentElement.classList.remove("srch-open");
+    loadCart(); renderCart();
+    const f = $("#coForm"); if (f && f.dataset.busy) { delete f.dataset.busy; const b = $('button[type="submit"]', f); if (b) b.disabled = false; renderTotals(); }
+  }
+});
+
+/* the search box on the results page searches in place */
+document.addEventListener("submit", e => {
+  const f = e.target; if (!f.matches || !f.matches("form[data-soft-form]")) return;
+  e.preventDefault();
+  const q = (new FormData(f).get("q") || "").toString().trim();
+  go("search.html?q=" + encodeURIComponent(q), true);
+});
+
+/* ---- forms that send in the background: the sign-up and the contact page. Both are emailed to you by /api/contact ---- */
+document.addEventListener("submit", async e => {
+  const f = e.target; if (!f.matches || !f.matches("form.js-ajax-form")) return;
+  e.preventDefault();
+  if (f.dataset.busy) return;
+  const msg = $(".form-msg", f), btn = $('button[type="submit"]', f), lbl = $(".lbl", btn), old = lbl.textContent;
+  const say = (t, ok) => { msg.textContent = t; msg.classList.toggle("ok", ok); msg.classList.toggle("err", !ok); msg.classList.remove("show"); void msg.offsetWidth; msg.classList.add("show"); };
+  const contact = f.dataset.kind === "contact", d = Object.fromEntries(new FormData(f));
+  const done = () => {
+    say(contact ? "Thanks. We got your message and will reply by email. Check your spam or junk folder too, in case our reply lands there." : "You’re on the list. If our emails ever land in spam, mark them “Not spam”.", true);
+    f.classList.add("is-done");
+    $$("input:not([type=hidden]), textarea", f).forEach(x => { x.value = ""; });
+    lbl.textContent = "Sent"; setTimeout(() => { lbl.textContent = old; btn.disabled = false; f.classList.remove("is-done"); }, 2400);
+  };
+  f.dataset.busy = "1"; btn.disabled = true; lbl.textContent = "Sending";
+  try {
+    const r = await apiJson("/api/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, d, { kind: contact ? "contact" : "newsletter", page: location.pathname })) });
+    if (!r.ok) throw new Error(r.j && r.j.error || "");
+    done();
+  } catch (err) { say(err && err.message ? err.message : "That didn’t go through. Try again in a moment.", false); lbl.textContent = old; btn.disabled = false; }
+  delete f.dataset.busy;
+});
+
+
+/* first paint of the cart (after everything above has been defined) */
+renderCart();
+if (location.hash === "#cart") setTimeout(openCart, 60);
+
+/* ---- live stock: /api/stock = starting stock minus what has been paid for. If it can't be reached the numbers in products.js are used ---- */
+let stockAt = Date.now();   /* the product list that arrived with this page already carries live stock, so the first check is skipped */
+async function loadStock() {
+  if (CFG.limitToStock === false) return;
+  /* stock is re-checked at most once every 45 s while browsing (page changes are free), and always fresh on the checkout page; the server checks stock again when the order is paid */
+  if (Date.now() - stockAt < 45000 && !/checkout\.html$/i.test(location.pathname)) return;
+  stockAt = Date.now();
+  try {
+    const r = await apiJson("/api/stock"); if (!r.ok || !r.j || !r.j.live || !r.j.stock) return;
+    Object.keys(r.j.stock).forEach(id => { const e = VAR[id]; if (!e || e.v.s === null || e.v.s === undefined) return; e.v.s = r.j.stock[id]; e.v.a = e.v.en !== false && r.j.stock[id] > 0; });
+    const before = JSON.stringify(CART); trimCartToStock();
+    if (JSON.stringify(CART) !== before) saveCart();
+    renderCart(); if (stockHook) stockHook();
+  } catch (e) {}
+}
+loadStock();
+
+
+/* Anonymous live cart / checkout activity for the private admin dashboard. */
+(function liveShoppingActivity(){
+  if (!window.fetch || !window.crypto) return;
+  /* One browser = one visitor id. The id is kept in localStorage, a first-party cookie AND sessionStorage, because any one of them can be
+     unavailable (private mode, in-app browsers, strict privacy settings). If the id were lost it would be regenerated on every page and one
+     person would be counted several times. */
+  const KEY = 'h8-live-id', OK = /^[a-f0-9-]{20,64}$/i;
+  const read = () => {
+    let v = '';
+    try { v = localStorage.getItem(KEY) || ''; } catch(e) {}
+    if (!OK.test(v)) { try { const m = document.cookie.match(/(?:^|;\s*)h8_vid=([a-f0-9-]{20,64})/i); v = m ? m[1] : ''; } catch(e) { v = ''; } }
+    if (!OK.test(v)) { try { v = sessionStorage.getItem(KEY) || ''; } catch(e) { v = ''; } }
+    return OK.test(v) ? v : '';
+  };
+  const write = v => {
+    try { localStorage.setItem(KEY, v); } catch(e) {}
+    try { document.cookie = 'h8_vid=' + v + '; Max-Age=31536000; Path=/; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); } catch(e) {}
+    try { sessionStorage.setItem(KEY, v); } catch(e) {}
+  };
+  let id = read();
+  if (!id) {
+    id = crypto.randomUUID ? crypto.randomUUID() : (Date.now().toString(16)+'-'+Math.random().toString(16).slice(2)+'-'+Math.random().toString(16).slice(2));
+    write(id);
+    id = read() || id;          /* two tabs opened at the same moment: if the other tab saved its id first, use that one */
+  } else write(id);             /* put it back in any place that lost it */
+  const persisted = read() === id;   /* false = this browser keeps nothing at all; the server then recognises it another way */
+  let fresh = true, lastQty = 0;   /* fresh = the server should also tidy this visitor's cart records (first beat, back from a hidden tab, or the cart was just emptied) */
+  const send = () => {
+    if (document.hidden) return;   /* a tab nobody is looking at does not count as a visitor, and costs no database calls */
+    let qty = 0;
+    try { qty = typeof cartCount === 'function' ? cartCount() : 0; } catch(e) {}
+    if (qty === 0 && lastQty > 0) fresh = true;
+    lastQty = qty;
+    const checkout = /checkout\.html$/i.test(location.pathname);
+    let hc = false; try { hc = localStorage.getItem('h8-hc') === '1'; if (qty > 0) localStorage.setItem('h8-hc', '1'); } catch(e) {}   /* remembers that a cart record may exist, so an empty-cart visitor costs the database nothing */
+    const clear = hc && qty === 0 && fresh;
+    const payload = {clear, id, persist: persisted, path: location.pathname, title: document.title, device: /Mobi|Android/i.test(navigator.userAgent)?'Mobile':'Desktop', cartQty: qty, kind: checkout?'checkout':(qty>0?'cart':'browse'), fresh};
+    fetch('/api/stock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),keepalive:true}).then(r=>{ if (r && r.ok) { fresh = false; if (clear) { try { localStorage.removeItem('h8-hc'); } catch(e) {} } } }).catch(()=>{});
+  };
+  send();
+  setInterval(send,60000);   /* once a minute: the server keeps a visitor 'live' for 150 s, so one late beat does not drop them */
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){fresh=true;send();}});
+})();
+
+/* "made by Choja": the dot on the j hops every 5 to 7 seconds (styles in theme.css; also used on the closed screen) */
+(() => {
+  if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const next = () => setTimeout(() => {
+    if (!document.hidden) document.querySelectorAll(".choja-j i").forEach(d => { d.classList.remove("hop"); void d.offsetWidth; d.classList.add("hop"); });
+    next();
+  }, 5000 + Math.random() * 2000);
+  next();
+})();
