@@ -4,11 +4,15 @@ This is a standalone Node.js + PostgreSQL service for customer delivery lookup, 
 
 ## Current storefront integration
 
-The storefront in the repository is static HTML/CSS/JS. It calls `/api/checkout` and `/api/verify`, but their implementations and the live order database are not present here. The tracking service therefore stores shipment records keyed by the existing `order_reference`; it does not create or replace checkout orders. Once the sync call below is added to the checkout server, paid orders appear in the admin list. Until that integration is connected, an admin can enter a paid order reference, customer email/name, and product names manually. Customers can look up by generated tracking number or by order reference plus the checkout email.
+The storefront in the repository is static HTML/CSS/JS. This service now implements `/api/config`, `/api/checkout`, `/api/verify`, and `/api/paystack/webhook` for a Paystack test/live checkout. It prices every cart line from the published CMS catalog, creates an order record, and only syncs a paid order into tracking after Paystack verification. Customers can look up by generated tracking number or by order reference plus the checkout email.
 
 The service includes a server-to-server sync endpoint at `POST /api/internal/orders/sync`. The existing checkout backend should call it only after Paystack (or the configured provider) confirms payment, using `Authorization: Bearer $ORDER_SYNC_SECRET`. It accepts `{ "order": { "orderReference", "customerEmail", "customerName", "orderDate", "products": [{"title","quantity"}] } }`, and is idempotent by order reference. This makes synced paid orders appear in the private dashboard without issuing tracking numbers yet. You can also send `{ "orders": [...] }` to import historical paid orders. The current checkout service source and its order schema are not in this workspace, so the post-payment call still needs to be added in that Railway service.
 
 Do not point a replacement Railway deployment at the storefront root: it would replace the currently deployed app/API. Deploy this folder as its own service.
+
+## Fan lookbook submissions
+
+The public lookbook includes a photo submission form. `POST /api/lookbook/submissions` accepts a JPG, PNG, or WebP data URL up to 5 MB, a fan name, email, caption, and consent. Submissions are stored as `pending` and do not appear publicly. The admin dashboard's **Fan lookbook** tab can approve or reject them. Approved photos are returned by `GET /api/lookbook` and are added to the storefront lookbook automatically. The table and image storage are created when the service starts, so redeploy the API once after pulling these changes.
 
 ## Local setup
 
@@ -23,12 +27,15 @@ Do not point a replacement Railway deployment at the storefront root: it would r
 
 1. In the existing Railway project, add a service from this repository and set its **Root Directory** to `/tracking-api`.
 2. Add a Railway PostgreSQL service. Set the API service's `DATABASE_URL` to a reference to that database's `DATABASE_URL` variable.
-3. Add `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `ORDER_SYNC_SECRET`, `APP_URL`, `SERVICE_ORIGIN`, `CORS_ORIGINS`, and the Resend variables from `.env.example` in the API service's Variables tab.
+3. Add `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, `SESSION_SECRET`, `ORDER_SYNC_SECRET`, `APP_URL`, `SERVICE_ORIGIN`, `CORS_ORIGINS`, `PAYSTACK_SECRET_KEY`, `PAYSTACK_CALLBACK_URL`, and the shipping/service-fee variables from `.env.example` in the API service's Variables tab. Use `sk_test_...` while testing. Never put this key in storefront JavaScript.
 4. Generate a Railway domain for this service or add a subdomain such as `tracking-api.yourdomain.com`. The admin dashboard is available at that service's `/admin/tracking` route.
 5. Set `window.CRUDENT_TRACKING_API_BASE` in `js/config.js` to the API service's public HTTPS origin (for example `https://tracking-api.example.com`), then deploy the storefront update to its existing host. Set `CORS_ORIGINS` to the exact storefront origins, comma separated.
 6. In Resend, register `POST https://<tracking-api-domain>/api/resend/webhook` for delivered, bounced, failed, and complained events; save the webhook signing secret as `RESEND_WEBHOOK_SECRET`.
+7. In Paystack, set the webhook URL to `POST https://<tracking-api-domain>/api/paystack/webhook`. Paystack will sign the request; the service verifies it and then re-checks the transaction server-side.
 
-After payment verification in the existing checkout server, the integration call can look like this (server-side only):
+For a transfer test in Paystack test mode, leave `channels` enabled as configured by the service (`card` and `bank_transfer`). Start with the shipping variables at `0`, then replace them with your real fees in kobo before going live.
+
+The internal sync endpoint remains available for importing orders from another checkout provider (server-side only):
 
 ```js
 await fetch(`${process.env.TRACKING_SERVICE_URL}/api/internal/orders/sync`, {
@@ -60,6 +67,16 @@ await fetch(`${process.env.TRACKING_SERVICE_URL}/api/internal/orders/sync`, {
 
 ## Product CMS
 
+### Edit products in code
+
+From the `tracking-api` folder, run `npm run products:download` and sign in with the existing CMS admin email and password. This writes `products-local.json` and a private sync state file in that folder. The file contains CMS drafts, including unpublished products. Password input is hidden and neither the password nor session token is saved.
+
+Edit `products-local.json`. Prices are in naira, stock is a whole number or `null` for untracked stock, and `available` controls whether a size is offered. Keep existing product handles and size IDs. For a new product, choose a unique lowercase handle, leave size IDs blank, and use existing `images/...` paths or image paths already uploaded through the CMS. For a new size on an existing product, leave its ID blank. Removing entries from the file does not delete or unpublish products.
+
+Run `npm run products:upload` and sign in again. Only changed products are saved as **drafts**. Visit the Products tab and publish each draft to update the shop. The command compares CMS versions and stops on conflicts. If that happens, save a copy of your local edits, download the current CMS data, and reapply the edits you want to keep. Download refuses to overwrite unsent edits. If an upload stops partway through, successfully saved products are reported and the command can be retried after fixing the error.
+
+The default API is the Tracking API Railway domain configured for this project. To target a different API, set `CRUDENT_CMS_URL` in the terminal before running either command. Sync files are ignored by Git to avoid committing private drafts. Deploy the updated tracking service and storefront for local preview access; changes made with this tool do not require a redeploy to appear after publishing.
+
 The existing `/admin/tracking` login also opens the **Products** tab. On startup, the service creates the catalog tables and imports the bundled 34 products once by handle. It keeps their existing links, photos, variant IDs, prices, and stock values. Restarts preserve edits and unpublished state.
 
 - **Save draft** saves changes privately. **Publish** updates the public catalog. **Unpublish** retains the saved draft and hides the product from the catalog feed.
@@ -69,6 +86,6 @@ The existing `/admin/tracking` login also opens the **Products** tab. On startup
 ### Connect the storefront and checkout
 
 1. Deploy the updated `/tracking-api` service and set `CORS_ORIGINS` to the exact storefront origin(s).
-2. Connect the actual checkout server to the authoritative catalog before switching the storefront. `GET https://<service>/api/catalog/products` returns only published products. Match cart line IDs to `variants[].id`, use `p` as the selling price in kobo, and check `en` and `s` (null means untracked). Use server-side availability checks and atomic stock reservation/deduction in the authoritative inventory database. The existing `/api/checkout` implementation and order database are outside this checkout, so the CMS does not reserve stock or change what Paystack charges on its own.
+2. `POST /api/checkout` is the checkout server. It reads the authoritative published catalog, checks `en` and `s` (null means untracked), and stores the amount that Paystack must charge. The CMS does not reserve stock; if you later add inventory reservation, do it in this service before initializing payment.
 3. In a preview of the storefront, set `window.CRUDENT_CATALOG_API_BASE` in `js/config.js` to the tracking/catalog service's HTTPS origin. Check Shop All, a product page, search, New Release, and checkout with a test product. Confirm new photos load and an updated price matches the server-side payment amount.
 4. Once checkout is aligned, deploy the storefront with the catalog URL configured. Leaving the URL blank uses the current bundled catalog. With the CMS enabled, visitors load the published catalog at page startup and the legacy stock poll is disabled.

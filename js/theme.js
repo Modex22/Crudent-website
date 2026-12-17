@@ -1394,7 +1394,10 @@ function initSearchPage() {
 
 /* ---- checkout: the server prices the order again, then the shopper pays on Paystack (the functions in /api) ---- */
 async function apiJson(url, opt) {
-  const r = await fetch(url, opt); let j = {};
+  const checkoutApiBase = String(window.CRUDENT_TRACKING_API_BASE || '').replace(/\/$/, '');
+  const checkoutPath = /^\/api\/(?:config|checkout|verify|discount|courier)(?:$|[?])/i.test(url);
+  const target = checkoutApiBase && checkoutPath ? checkoutApiBase + url : url;
+  const r = await fetch(target, opt); let j = {};
   try { j = await r.json(); } catch (e) {}
   return { ok: r.ok, status: r.status, j };
 }
@@ -1503,7 +1506,7 @@ async function verifyPayment(ref, tries = 0) {
       '<p class="co-ref">Order number<b>' + esc(j.reference) + '</b></p>' +
       '<div class="co-done-lines">' + (j.lines || []).map(l => '<div class="co-line slim"><div><b>' + esc(l.title) + '</b><span class="opt-chips">' + (l.options || []).map(o => '<span class="opt-chip"><i>' + esc(o.name) + '</i>' + esc(o.value) + '</span>').join("") + '</span><span class="co-q">Qty ' + l.q + '</span></div><span class="co-p">' + money2(l.total) + '</span></div>').join("") + '</div>' +
       '<div class="co-sum"><div class="co-sum-r"><span>Subtotal</span><b>' + money2(j.subtotal) + '</b></div>' + (j.discount ? '<div class="co-sum-r co-sum-d"><span>' + (/^Bundle:/.test(j.discount.code) ? esc(j.discount.code) : 'Discount (' + esc(j.discount.code) + ')') + '</span><b>\u2212' + money2(j.discount.amount) + '</b></div>' : '') + (j.fee ? '<div class="co-sum-r"><span>Service fee</span><b>' + money2(j.fee) + '</b></div>' : '') + '<div class="co-sum-r"><span>' + esc(j.shippingLabel || "Shipping") + '</span><b>' + money2(j.shipping) + '</b></div><div class="co-sum-r co-sum-t"><span>Total paid</span><b>' + money2(j.total) + '</b></div></div>' +
-      '<p class="co-note">We’ve emailed you a confirmation. Keep your order number. You can follow this order any time.</p><p class="co-note co-spam"><b>Can’t see our email?</b> Check your spam or junk folder (it can take a few minutes to arrive). If it’s there, mark it “Not spam” so our shipping updates reach your inbox.</p><a class="btn" href="' + esc(j.trackPath || "track.html") + '">Track this order</a> <a class="btn ghost" href="shop.html">Continue shopping</a></div>';
+      '<p class="co-note">Keep your order number. You can follow this order any time.</p><a class="btn" href="' + esc(j.trackPath || "track.html") + '">Track this order</a> <a class="btn ghost" href="shop.html">Continue shopping</a></div>';
     return;
   }
   if (r.ok && /^(abandoned|failed|reversed)$/.test(j.status)) {
@@ -1910,6 +1913,7 @@ loadStock();
 
 async function bootCatalog() {
   let unavailable = false;
+  const localPreview = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   try {
     const response = await fetch(new URL('/api/catalog/products', catalogBase), {
       cache: 'no-store', signal: AbortSignal.timeout(5000)
@@ -1923,8 +1927,10 @@ async function bootCatalog() {
     window.H8_PRODUCTS = products;
   } catch (error) {
     console.warn('Could not load the CRUDENT catalog:', error);
-    window.H8_PRODUCTS = [];
-    unavailable = true;
+    if (!localPreview || !Array.isArray(window.H8_PRODUCTS)) {
+      window.H8_PRODUCTS = [];
+      unavailable = true;
+    }
   }
   initStorefrontCommerce(unavailable);
 }

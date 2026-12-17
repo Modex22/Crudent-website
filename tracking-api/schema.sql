@@ -77,3 +77,26 @@ CREATE TABLE IF NOT EXISTS api_rate_limits (
   window_start TIMESTAMPTZ NOT NULL,
   hits INTEGER NOT NULL DEFAULT 0
 );
+
+-- Paystack checkout records.  Prices and stock are copied at checkout so a
+-- later catalog edit cannot change an order that is already being paid for.
+CREATE TABLE IF NOT EXISTS checkout_orders (
+  id UUID PRIMARY KEY,
+  reference TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL,
+  customer JSONB NOT NULL DEFAULT '{}'::jsonb,
+  items JSONB NOT NULL DEFAULT '[]'::jsonb,
+  subtotal INTEGER NOT NULL,
+  discount INTEGER NOT NULL DEFAULT 0,
+  fee INTEGER NOT NULL DEFAULT 0,
+  shipping INTEGER NOT NULL DEFAULT 0,
+  shipping_label TEXT NOT NULL DEFAULT 'Shipping',
+  total INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'NGN',
+  status TEXT NOT NULL DEFAULT 'initialized' CHECK (status IN ('initialized','pending','success','failed','abandoned','reversed')),
+  paystack_status TEXT NOT NULL DEFAULT '',
+  paid_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS checkout_orders_email_time ON checkout_orders(email, created_at DESC);

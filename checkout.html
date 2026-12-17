@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#050505"><title>Checkout – CRUDENT</title>
+<link rel="icon" type="image/svg+xml" href="images/crisp-red-c-logo.svg">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Michroma&family=Saira:wght@600&family=Anton&family=Teko:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="css/theme.css?v=paystack-checkout">
+<script>document.documentElement.classList.add('js')</script>
+</head>
+<body data-view="page" data-shop-cur="NGN">
+<header class="hdr" id="hdr"><div class="hdr-row gutter">
+  <div class="hdr-left"><button class="icon-btn back-btn" type="button" data-back aria-label="Go back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></button></div>
+  <a class="brand" href="index.html" aria-label="CRUDENT home"><img src="images/crudent-transparent.svg" alt="CRUDENT"></a>
+  <div class="hdr-right"><a class="icon-btn" href="shop.html" aria-label="Continue shopping"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1 12H6L5 8z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg></a></div>
+</div></header>
+<main><div class="gutter page-wrap"><div class="co">
+  <div class="shop-head"><h1>Checkout</h1></div>
+  <div id="coLines" aria-live="polite"></div>
+  <div id="coTotal" class="co-sum" hidden>
+    <div class="co-sum-r"><span>Subtotal</span><b id="coSub">–</b></div>
+    <div id="coDiscRow" class="co-sum-r co-sum-d" hidden><span id="coDiscLbl">Discount</span><b id="coDiscAmt">–</b></div>
+    <div id="coFeeRow" class="co-sum-r" hidden><span>Service fee</span><b id="coFee">–</b></div>
+    <div class="co-sum-r"><span id="coShipLbl">Shipping</span><b id="coShipAmt">Calculated below</b></div>
+    <div class="co-sum-r co-sum-t"><span>Total</span><b id="coCharge">–</b></div>
+  </div>
+  <div id="coResult" class="co-result" aria-live="polite" hidden></div>
+  <form id="coForm" novalidate>
+    <h2 class="co-h">Your details</h2>
+    <div class="fld-2"><div class="fld"><input id="oFirst" name="first" type="text" placeholder=" " autocomplete="given-name" required><label for="oFirst">First name</label></div><div class="fld"><input id="oLast" name="last" type="text" placeholder=" " autocomplete="family-name" required><label for="oLast">Last name</label></div></div>
+    <div class="fld"><input id="oEmail" name="email" type="email" placeholder=" " autocomplete="email" required><label for="oEmail">Email address</label></div>
+    <div class="fld"><input id="oPhone" name="phone" type="tel" placeholder=" " autocomplete="tel" required><label for="oPhone">Phone number</label></div>
+    <div class="fld fld-country"><select id="oCountry" name="country" required></select><label for="oCountry">Country</label></div>
+    <div class="fld"><input id="oAddress" name="address" type="text" placeholder=" " autocomplete="street-address" required><label for="oAddress">Address</label></div>
+    <div class="fld"><input id="oApt" name="apt" type="text" placeholder=" " autocomplete="address-line2"><label for="oApt">Apartment, suite (optional)</label></div>
+    <div class="fld-3"><div class="fld"><input id="oCity" name="city" type="text" placeholder=" " autocomplete="address-level2" required><label for="oCity">City</label></div><div class="fld" id="oStateWrap"><select id="oState" name="state"></select><label id="oStateLbl" for="oState">State</label></div><div class="fld" id="oRegionWrap" hidden><input id="oRegion" name="region" type="text" placeholder=" " autocomplete="address-level1"><label for="oRegion">State / region (optional)</label></div><div class="fld"><input id="oZip" name="zip" type="text" placeholder=" " autocomplete="postal-code"><label id="oZipLbl" for="oZip">Postal code</label></div></div>
+    <div class="fld"><textarea id="oNotes" name="notes" placeholder=" " rows="3"></textarea><label for="oNotes">Delivery notes (optional)</label></div>
+    <h2 class="co-h">Delivery</h2>
+    <div id="coShip" class="co-ship"><p class="ship-hint">Loading delivery options…</p></div>
+    <div class="co-disc">
+      <div id="coDiscForm" class="co-disc-row"><div class="fld"><input id="oDisc" name="discount" type="text" placeholder=" "><label for="oDisc">Discount code (optional)</label></div><button id="coDiscGo" class="btn co-disc-go" type="button">Apply</button></div>
+      <div id="coDiscOn" class="co-disc-on" hidden><span id="coDiscTag" class="co-disc-tag"></span><span id="coDiscWhat" class="co-disc-what"></span><button id="coDiscX" class="co-disc-x" type="button">Remove</button></div>
+      <p id="coDiscMsg" class="co-disc-msg" role="status" aria-live="polite"></p>
+    </div>
+    <p class="co-note">You will be redirected to Paystack. Card and Pay with Transfer are available in test mode.</p>
+    <button class="btn" type="submit"><span class="lbl">Pay now</span></button>
+    <p class="form-msg" role="status" aria-live="polite"></p>
+  </form>
+</div></div></main>
+<footer class="site-foot"><div class="foot-row gutter"><span class="foot-note">© <span id="yr">2027</span> Crudent</span><a class="foot-contact" href="track.html">Track your order</a></div></footer>
+<script>document.getElementById('yr').textContent='2027'</script>
+<script src="js/config.js?v=product-cms"></script>
+<script src="api/products.js?v=20261217-product-cutouts"></script>
+<script src="js/settings.js" defer></script>
+<script src="js/theme.js?v=paystack-checkout" defer></script>
+</body>
+</html>

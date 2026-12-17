@@ -3,7 +3,7 @@ import express from 'express';
 import pg from 'pg';
 import { Resend } from 'resend';
 import { Webhook } from 'svix';
-import { createHmac, randomInt, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomInt, randomUUID, scrypt as scryptCb, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -28,11 +28,56 @@ const APP_URL = (process.env.APP_URL || '').replace(/\/$/, '');
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
 const ORDER_SYNC_SECRET = process.env.ORDER_SYNC_SECRET || '';
+const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY || '';
+const PAYSTACK_CALLBACK_URL = process.env.PAYSTACK_CALLBACK_URL || (APP_URL ? `${APP_URL}/checkout.html` : '');
+const PAYSTACK_CURRENCY = 'NGN';
+const LOOKBOOK_IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_LOOKBOOK_IMAGE_BYTES = 5 * 1024 * 1024;
+
+function koboEnv(name, fallback = 0) {
+  const value = Number.parseInt(process.env[name] || '', 10);
+  return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
+}
+const SHIPPING_RATES = [
+  { key: 'mainland', label: 'Lagos mainland', kobo: koboEnv('SHIPPING_MAINLAND_KOBO') },
+  { key: 'island', label: 'Lagos Island', kobo: koboEnv('SHIPPING_ISLAND_KOBO') },
+  { key: 'abuja', label: 'Abuja', kobo: koboEnv('SHIPPING_ABUJA_KOBO') },
+  { key: 'ph', label: 'Port Harcourt', kobo: koboEnv('SHIPPING_PH_KOBO') },
+  { key: 'outside', label: 'Other Nigeria', kobo: koboEnv('SHIPPING_OUTSIDE_KOBO') },
+  { key: 'canada', label: 'Canada', kobo: koboEnv('SHIPPING_CANADA_KOBO') },
+  { key: 'canada_sk', label: 'Canada (Saskatchewan)', kobo: koboEnv('SHIPPING_CANADA_SK_KOBO') },
+  { key: 'usa', label: 'United States', kobo: koboEnv('SHIPPING_USA_KOBO') },
+  { key: 'intl', label: 'International delivery', kobo: koboEnv('SHIPPING_INTL_KOBO') }
+];
+const SHIPPING_BY_KEY = new Map(SHIPPING_RATES.map(rate => [rate.key, rate]));
+const SERVICE_FEE_KOBO = koboEnv('SERVICE_FEE_KOBO');
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 function text(x, max = 240) { return typeof x === 'string' ? x.trim().slice(0, max) : ''; }
 function validEmail(x) { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x) && x.length <= 254; }
 function dateValue(x) { if (!x) return null; const d = new Date(x); return Number.isNaN(d.valueOf()) ? null : d.toISOString(); }
+function fanImage(value, declaredMime = '') {
+  const match = typeof value === 'string' && value.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (!match || (declaredMime && declaredMime !== match[1])) throw httpError(400, 'Choose a JPG, PNG, or WebP photo.');
+  const mime = match[1];
+  if (!LOOKBOOK_IMAGE_TYPES.has(mime)) throw httpError(400, 'Choose a JPG, PNG, or WebP photo.');
+  const bytes = Buffer.from(match[2], 'base64');
+  if (!bytes.length || bytes.length > MAX_LOOKBOOK_IMAGE_BYTES) throw httpError(400, 'Photo must be 5 MB or smaller.');
+  const valid = mime === 'image/png'
+    ? bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
+    : mime === 'image/jpeg'
+      ? bytes.subarray(0, 3).equals(Buffer.from('ffd8ff', 'hex'))
+      : bytes.length >= 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+  if (!valid) throw httpError(400, 'The uploaded photo is not a valid image.');
+  return { mime, bytes };
+}
+function lookbookView(row) {
+  return {
+    id: row.id, imageUrl: '/api/catalog/images/' + row.image_id,
+    name: row.fan_name, email: row.fan_email, caption: row.caption,
+    status: row.status, createdAt: row.created_at, reviewedAt: row.reviewed_at, reviewedBy: row.reviewed_by
+  };
+}
 function publicAdmin(req, res, next) {
   try {
     const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
@@ -55,6 +100,84 @@ function secretMatches(candidate, expected) {
   if (!candidate || !expected) return false;
   const a=Buffer.from(candidate), b=Buffer.from(expected);
   return a.length===b.length&&timingSafeEqual(a,b);
+}
+function checkoutShippingKeys(country, state) {
+  if (country === 'Nigeria') return state === 'Lagos' ? ['mainland', 'island'] : state === 'FCT (Abuja)' ? ['abuja'] : state === 'Rivers' ? ['ph'] : ['outside'];
+  if (country === 'Canada') return [state === 'Saskatchewan' ? 'canada_sk' : 'canada'];
+  if (country === 'United States') return ['usa'];
+  return ['intl'];
+}
+function checkoutView(order) {
+  const customer = order.customer || {};
+  const items = Array.isArray(order.items) ? order.items : [];
+  return {
+    status: order.status, reference: order.reference, name: text(customer.name, 140),
+    lines: items.map(item => ({ title: text(item.title, 160), options: Array.isArray(item.options) ? item.options : [], q: item.q, total: item.total })),
+    subtotal: order.subtotal, discount: order.discount ? { code: order.discount_code || 'Discount', amount: order.discount } : null,
+    fee: order.fee, shipping: order.shipping, shippingLabel: order.shipping_label, total: order.total,
+    trackPath: 'track.html'
+  };
+}
+async function catalogCart(items) {
+  if (!Array.isArray(items) || !items.length || items.length > 60) throw httpError(400, 'Your cart is empty or too large.');
+  const { rows } = await pool.query('SELECT published FROM catalog_products WHERE published IS NOT NULL');
+  const variants = new Map();
+  for (const row of rows) {
+    const product = row.published || {};
+    for (const variant of Array.isArray(product.variants) ? product.variants : []) variants.set(variant.id, { product, variant });
+  }
+  const lines = [];
+  for (const line of items) {
+    const id = text(line?.id, 180);
+    const q = Number(line?.q);
+    if (!Number.isSafeInteger(q) || q < 1 || q > 99) throw httpError(400, 'Choose a valid quantity.');
+    const match = variants.get(id);
+    if (!match || match.variant.en === false || (match.variant.s !== null && match.variant.s !== undefined && match.variant.s < q)) {
+      throw httpError(409, 'One of the items in your cart is no longer available.');
+    }
+    const price = Number(match.variant.p);
+    if (!Number.isSafeInteger(price) || price <= 0) throw httpError(409, 'One of the items in your cart has an invalid price.');
+    lines.push({ id, handle: match.product.handle, title: text(match.product.title, 160), options: (match.variant.o || []).map(value => ({ name: 'Size', value: text(value, 40) })), q, unitPrice: price, total: price * q });
+  }
+  return { lines, subtotal: lines.reduce((total, line) => total + line.total, 0) };
+}
+async function syncCheckoutOrder(order) {
+  const customer = order.customer || {};
+  const products = (Array.isArray(order.items) ? order.items : []).map(item => ({ title: text(item.title, 120), quantity: Math.max(1, Math.min(99, Number(item.q || 1))) })).filter(item => item.title);
+  const before = await pool.query('SELECT id FROM tracking_records WHERE order_reference=$1', [order.reference]);
+  const { rows } = await pool.query(`INSERT INTO tracking_records(order_reference,customer_email,customer_name,order_date,products,status)
+    VALUES($1,$2,$3,$4,$5::jsonb,'Order Confirmed')
+    ON CONFLICT(order_reference) DO UPDATE SET customer_email=EXCLUDED.customer_email,customer_name=EXCLUDED.customer_name,order_date=COALESCE(EXCLUDED.order_date,tracking_records.order_date),products=CASE WHEN EXCLUDED.products='[]'::jsonb THEN tracking_records.products ELSE EXCLUDED.products END,updated_at=now()
+    RETURNING *`, [order.reference, text(customer.email || order.email, 254).toLowerCase(), text(customer.name, 140), dateValue(order.created_at), JSON.stringify(products)]);
+  if (!before.rows.length) await pool.query(`INSERT INTO tracking_history(tracking_id,status,location,note,admin_email,change_data) VALUES($1,$2,'','Paid order synced from Paystack','checkout-sync','{}'::jsonb)`, [rows[0].id, rows[0].status]);
+  return rows[0];
+}
+async function paystackRequest(pathname, options = {}) {
+  if (!PAYSTACK_SECRET_KEY) throw httpError(503, 'Paystack is not configured yet. Add PAYSTACK_SECRET_KEY in Railway.');
+  const response = await fetch(`https://api.paystack.co${pathname}`, {
+    ...options,
+    headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`, 'Content-Type': 'application/json', ...(options.headers || {}) }
+  });
+  let body = {};
+  try { body = await response.json(); } catch { /* Paystack returned no JSON */ }
+  if (!response.ok || body.status === false) throw httpError(502, text(body.message, 240) || 'Paystack could not process the request.');
+  return body.data;
+}
+async function verifyCheckoutReference(reference) {
+  const { rows: [existing] } = await pool.query('SELECT * FROM checkout_orders WHERE reference=$1', [reference]);
+  if (!existing) throw httpError(404, 'Order reference not found.');
+  if (existing.status === 'success') return existing;
+  const payment = await paystackRequest(`/transaction/verify/${encodeURIComponent(reference)}`);
+  const paymentStatus = text(payment?.status, 40).toLowerCase();
+  const terminal = ['success', 'failed', 'abandoned', 'reversed'].includes(paymentStatus);
+  if (paymentStatus === 'success' && (Number(payment.amount) !== existing.total || payment.currency !== PAYSTACK_CURRENCY)) {
+    await pool.query("UPDATE checkout_orders SET status='failed',paystack_status='amount_mismatch',updated_at=now() WHERE reference=$1", [reference]);
+    throw httpError(400, 'Paystack returned an amount that does not match this order.');
+  }
+  const nextStatus = paymentStatus === 'success' ? 'success' : terminal ? paymentStatus : 'pending';
+  const { rows: [updated] } = await pool.query(`UPDATE checkout_orders SET status=$2,paystack_status=$3,paid_at=CASE WHEN $2='success' THEN COALESCE(paid_at,now()) ELSE paid_at END,updated_at=now() WHERE reference=$1 RETURNING *`, [reference, nextStatus, paymentStatus]);
+  if (updated.status === 'success') await syncCheckoutOrder(updated);
+  return updated;
 }
 async function createTrackingNumber() {
   for (let i=0;i<12;i++) {
@@ -168,7 +291,10 @@ async function start() {
     const origin = req.get('origin');
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
     const serviceOrigin=(process.env.SERVICE_ORIGIN||'').replace(/\/$/,'') || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
-    if (origin && (allowed.includes(origin) || origin === APP_URL || origin === serviceOrigin)) {
+    const publicCatalogRead = req.method === 'GET' && (req.path === '/api/catalog/products' || req.path === '/api/lookbook' || req.path === '/api/config' || req.path === '/api/verify' || /^\/api\/catalog\/images\/[\da-f-]+$/i.test(req.path));
+    if (origin && publicCatalogRead) {
+      res.setHeader('Access-Control-Allow-Origin', '*');
+    } else if (origin && (allowed.includes(origin) || origin === APP_URL || origin === serviceOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, svix-id, svix-timestamp, svix-signature');
@@ -185,6 +311,7 @@ async function start() {
   app.get('/admin/tracking', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.html')));
   app.get('/admin/tracking.js', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.js')));
   app.get('/admin/tracking.css', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'admin.css')));
+  app.get('/admin/lookbook.js', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'lookbook.js')));
 
   app.post('/api/resend/webhook', express.raw({ type: 'application/json', limit: '256kb' }), async (req, res, next) => {
     try {
@@ -203,8 +330,107 @@ async function start() {
       res.json({ received: true });
     } catch (e) { next(httpError(400, 'Webhook signature could not be verified.')); }
   });
-  app.use(express.json({ limit: '1mb' }));
+  /* Paystack signs the raw request body with the secret key. Keep this route
+     before express.json() so the signature can be checked safely. */
+  app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit: '256kb' }), async (req, res, next) => {
+    try {
+      if (!PAYSTACK_SECRET_KEY) return res.status(503).json({ error: 'Paystack is not configured.' });
+      const signature = req.get('x-paystack-signature') || '';
+      const expected = createHmac('sha512', PAYSTACK_SECRET_KEY).update(req.body).digest('hex');
+      if (!signature || signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return res.status(401).json({ error: 'Invalid webhook signature.' });
+      const event = JSON.parse(req.body.toString('utf8'));
+      if (event.event === 'charge.success' && event.data?.reference) await verifyCheckoutReference(text(event.data.reference, 120));
+      res.json({ received: true });
+    } catch (e) { next(e); }
+  });
+  app.use(express.json({ limit: '8mb' }));
   mountCatalog(app, pool, publicAdmin, APP_URL);
+
+  app.get('/api/config', (_req, res) => res.json({ currency: PAYSTACK_CURRENCY, shipping: SHIPPING_RATES, serviceFee: SERVICE_FEE_KOBO }));
+
+  app.post('/api/checkout', (req, res, next) => rateLimit(req, res, next, 'checkout', 20, 60), async (req, res, next) => {
+    try {
+      if (!PAYSTACK_SECRET_KEY) throw httpError(503, 'Paystack is not configured yet. Add PAYSTACK_SECRET_KEY in Railway.');
+      const customer = req.body?.customer || {};
+      const email = text(customer.email, 254).toLowerCase();
+      const name = text(customer.name, 140);
+      const country = text(customer.country, 80);
+      const state = text(customer.state, 100);
+      if (!validEmail(email)) throw httpError(400, 'Enter a valid email address.');
+      if (!name || !country) throw httpError(400, 'Enter your name and country.');
+      if (['Nigeria', 'Canada', 'United States'].includes(country) && !state) throw httpError(400, 'Choose your state or province.');
+      const { lines, subtotal } = await catalogCart(req.body?.items);
+      const allowedShipping = checkoutShippingKeys(country, state);
+      const shippingKey = text(req.body?.shipping, 40);
+      if (!allowedShipping.includes(shippingKey)) throw httpError(400, 'Choose a valid delivery option for this address.');
+      const rate = SHIPPING_BY_KEY.get(shippingKey);
+      if (!rate) throw httpError(400, 'Choose a valid delivery option.');
+      if (text(req.body?.discountCode, 100)) throw httpError(400, 'Discount codes are not configured yet.');
+      const reference = `CRU-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`;
+      const shippingLabel = rate.label;
+      const total = subtotal + SERVICE_FEE_KOBO + rate.kobo;
+      const order = { id: randomUUID(), reference, email, customer: { name, email, phone: text(customer.phone, 50), address: text(customer.address, 300), city: text(customer.city, 100), state, country, zip: text(customer.zip, 40), notes: text(customer.notes, 1000) }, items: lines, subtotal, discount: 0, fee: SERVICE_FEE_KOBO, shipping: rate.kobo, shipping_label: shippingLabel, total, currency: PAYSTACK_CURRENCY };
+      await pool.query(`INSERT INTO checkout_orders(id,reference,email,customer,items,subtotal,discount,fee,shipping,shipping_label,total,currency,status)
+        VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6,0,$7,$8,$9,$10,$11,'initialized')`, [order.id, order.reference, order.email, JSON.stringify(order.customer), JSON.stringify(order.items), order.subtotal, order.fee, order.shipping, order.shipping_label, order.total, order.currency]);
+      let payment;
+      try {
+        payment = await paystackRequest('/transaction/initialize', { method: 'POST', body: JSON.stringify({ email, amount: total, currency: PAYSTACK_CURRENCY, reference, callback_url: PAYSTACK_CALLBACK_URL || undefined, channels: ['card', 'bank_transfer'], metadata: { orderReference: reference } }) });
+      } catch (error) {
+        await pool.query("UPDATE checkout_orders SET status='failed',updated_at=now() WHERE reference=$1", [reference]);
+        throw error;
+      }
+      await pool.query("UPDATE checkout_orders SET status='pending',updated_at=now() WHERE reference=$1", [reference]);
+      res.status(201).json({ url: payment.authorization_url, reference });
+    } catch (e) { next(e); }
+  });
+
+  app.post('/api/discount', (_req, res) => res.status(400).json({ error: 'Discount codes are not configured yet.' }));
+
+  app.get('/api/verify', async (req, res, next) => {
+    try {
+      const reference = text(req.query.reference, 120);
+      if (!reference) throw httpError(400, 'Missing payment reference.');
+      const order = await verifyCheckoutReference(reference);
+      res.set('Cache-Control', 'no-store').json(checkoutView(order));
+    } catch (e) { next(e); }
+  });
+
+  app.get('/api/lookbook', async (_req, res, next) => {
+    try {
+      const { rows } = await pool.query(`
+        SELECT id, image_id, fan_name, caption, status, reviewed_at, created_at
+        FROM lookbook_submissions
+        WHERE status='approved'
+        ORDER BY reviewed_at DESC NULLS LAST, created_at DESC
+        LIMIT 200
+      `);
+      res.set('Cache-Control', 'no-store').json({ photos: rows.map(row => ({
+        id: row.id, imageUrl: '/api/catalog/images/' + row.image_id,
+        name: row.fan_name, caption: row.caption, createdAt: row.created_at
+      })) });
+    } catch (e) { next(e); }
+  });
+
+  app.post('/api/lookbook/submissions', (req, res, next) => rateLimit(req, res, next, 'lookbook-submit', 5, 3600), async (req, res, next) => {
+    try {
+      const name = text(req.body?.name, 80);
+      const email = text(req.body?.email, 254).toLowerCase();
+      const caption = text(req.body?.caption, 240);
+      if (!validEmail(email)) throw httpError(400, 'Enter a valid email address.');
+      if (req.body?.consent !== true) throw httpError(400, 'Confirm that you own the photo and allow Crudent to feature it.');
+      const photo = fanImage(req.body?.image?.data, text(req.body?.image?.mime, 40));
+      const digest = createHash('sha256').update(photo.bytes).digest('hex');
+      const { rows: [image] } = await pool.query(`
+        INSERT INTO catalog_images(id, digest, mime, bytes) VALUES($1,$2,$3,$4)
+        ON CONFLICT (digest) DO UPDATE SET digest=EXCLUDED.digest RETURNING id
+      `, [randomUUID(), digest, photo.mime, photo.bytes]);
+      const { rows: [submission] } = await pool.query(`
+        INSERT INTO lookbook_submissions(id, image_id, fan_name, fan_email, caption)
+        VALUES($1,$2,$3,$4,$5) RETURNING *
+      `, [randomUUID(), image.id, name, email, caption]);
+      res.status(202).json({ received: true, submissionId: submission.id });
+    } catch (e) { next(e); }
+  });
 
   app.post('/api/admin/login', (req, res, next) => rateLimit(req, res, next, 'login', 8, 60), async (req, res, next) => {
     try {
@@ -216,6 +442,33 @@ async function start() {
     } catch (e) { next(e); }
   });
   app.get('/api/admin/me', publicAdmin, (req, res) => res.json({ email: req.admin }));
+
+  app.get('/api/admin/lookbook', publicAdmin, async (req, res, next) => {
+    try {
+      const status = ['pending', 'approved', 'rejected'].includes(req.query.status) ? req.query.status : 'pending';
+      const { rows } = await pool.query(`
+        SELECT id, image_id, fan_name, fan_email, caption, status, reviewed_at, reviewed_by, created_at
+        FROM lookbook_submissions WHERE status=$1 ORDER BY created_at DESC LIMIT 300
+      `, [status]);
+      res.set('Cache-Control', 'no-store').json({ submissions: rows.map(lookbookView) });
+    } catch (e) { next(e); }
+  });
+
+  app.patch('/api/admin/lookbook/:id', publicAdmin, async (req, res, next) => {
+    try {
+      if (!/^[0-9a-f-]{36}$/i.test(req.params.id)) throw httpError(400, 'Submission not found.');
+      const action = req.body?.action;
+      if (!['approve', 'reject'].includes(action)) throw httpError(400, 'Choose approve or reject.');
+      const status = action === 'approve' ? 'approved' : 'rejected';
+      const { rows: [row] } = await pool.query(`
+        UPDATE lookbook_submissions
+        SET status=$2, reviewed_at=now(), reviewed_by=$3, updated_at=now()
+        WHERE id=$1 RETURNING id, image_id, fan_name, fan_email, caption, status, reviewed_at, reviewed_by, created_at
+      `, [req.params.id, status, req.admin]);
+      if (!row) throw httpError(404, 'Submission not found.');
+      res.json({ submission: lookbookView(row) });
+    } catch (e) { next(e); }
+  });
 
   app.get('/api/admin/tracking', publicAdmin, async (req, res, next) => {
     try {
