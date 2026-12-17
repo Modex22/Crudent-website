@@ -14,6 +14,18 @@ html, body, body * { font-family: 'Anton', sans-serif !important; }
 #productsWorkspace .toolbar { flex-wrap: wrap; }
 #productsWorkspace .detail-panel { min-width: 0; }
 #productsWorkspace button:disabled { cursor: default; opacity: .45; }
+.admin-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.admin-filter select { min-height: 42px; padding: 0 12px; border: 1px solid #454545; background: #090909; color: var(--ink); }
+.fan-submission-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.fan-submission-card { min-width: 0; border: 1px solid var(--line); background: #0d0d0d; }
+.fan-submission-card > img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; background: #050505; }
+.fan-submission-details { display: grid; gap: 7px; padding: 13px; }
+.fan-submission-details strong, .fan-submission-details small { overflow-wrap: anywhere; }
+.fan-submission-details small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.fan-submission-details p { margin: 2px 0; color: #d4d4d4; font-size: 12px; line-height: 1.45; }
+.fan-submission-details .status-pill { width: max-content; }
+.fan-submission-actions { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 4px; }
+.fan-submission-actions .button { min-height: 36px; padding-inline: 12px; }
 .product-block { min-inline-size: 0; margin: 0; padding: 14px; border: 1px solid var(--line); }
 .product-block legend { padding-inline: 6px; font-weight: 700; }
 .product-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr)); gap: 10px; list-style: none; padding: 0; }

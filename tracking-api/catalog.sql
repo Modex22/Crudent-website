@@ -16,3 +16,18 @@ CREATE TABLE IF NOT EXISTS catalog_images (
   mime text NOT NULL,
   bytes bytea NOT NULL CHECK (octet_length(bytes) BETWEEN 1 AND 5242880)
 );
+
+CREATE TABLE IF NOT EXISTS lookbook_submissions (
+  id UUID PRIMARY KEY,
+  image_id UUID NOT NULL REFERENCES catalog_images(id) ON DELETE CASCADE,
+  fan_name TEXT NOT NULL DEFAULT '',
+  fan_email TEXT NOT NULL,
+  caption TEXT NOT NULL DEFAULT '',
+  consent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  reviewed_at TIMESTAMPTZ,
+  reviewed_by TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS lookbook_submissions_status_time ON lookbook_submissions(status, created_at DESC);

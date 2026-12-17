@@ -5,7 +5,9 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "start": "node server.mjs",
-    "admin:hash": "node hash-password.mjs"
+    "admin:hash": "node hash-password.mjs",
+    "products:download": "node sync-products.mjs download",
+    "products:upload": "node sync-products.mjs upload"
   },
   "dependencies": {
     "dotenv": "^16.6.1",

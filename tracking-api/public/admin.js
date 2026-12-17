@@ -17,6 +17,7 @@
   const message = (el, text, kind='') => { el.textContent=text; el.className=`message${kind ? ` ${kind}` : ''}`; };
   const dateTime = (value) => value ? new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}) : '—';
   const productAdmin = window.createProductAdmin?.(api, message);
+  const lookbookAdmin = window.createLookbookAdmin?.(api, message);
   function signOut() { token='';sessionStorage.removeItem(tokenKey);loginPanel.hidden=false;app.hidden=true;$('#loginPassword').value='';productAdmin?.reset(); }
   function fillOptions(select, items, value) { select.innerHTML=items.map(x=>`<option${x===value?' selected':''}>${esc(x)}</option>`).join(''); }
   async function loadRecords(q='') {

@@ -8,6 +8,8 @@ window.createProductAdmin = function createProductAdmin(api, message) {
   const fields = form.elements;
   const trackingTab = $('#trackingTab');
   const productsTab = $('#productsTab');
+  const lookbookTab = $('#lookbookTab');
+  const lookbookWorkspace = $('#lookbookWorkspace');
   let storeOrigin = '';
   let catalog = [];
   let current = null;
@@ -213,13 +215,26 @@ window.createProductAdmin = function createProductAdmin(api, message) {
   function showProducts(show) {
     $('#trackingWorkspace').hidden = show;
     $('#productsWorkspace').hidden = !show;
+    if (lookbookWorkspace) lookbookWorkspace.hidden = true;
     trackingTab.setAttribute('aria-pressed', String(!show));
     productsTab.setAttribute('aria-pressed', String(show));
+    lookbookTab?.setAttribute('aria-pressed', 'false');
     if (show) loadProducts();
+  }
+
+  function showLookbook() {
+    $('#trackingWorkspace').hidden = true;
+    $('#productsWorkspace').hidden = true;
+    if (lookbookWorkspace) lookbookWorkspace.hidden = false;
+    trackingTab.setAttribute('aria-pressed', 'false');
+    productsTab.setAttribute('aria-pressed', 'false');
+    lookbookTab?.setAttribute('aria-pressed', 'true');
+    window.__fanLookbookAdmin?.load();
   }
 
   trackingTab.addEventListener('click', () => showProducts(false));
   productsTab.addEventListener('click', () => showProducts(true));
+  lookbookTab?.addEventListener('click', showLookbook);
   $('#productSearch').addEventListener('input', renderList);
   $('#newProduct').addEventListener('click', () => open(null));
   $('#addProductSize').addEventListener('click', () => {
