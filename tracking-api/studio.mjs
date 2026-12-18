@@ -4,7 +4,20 @@ import {gitState} from './studio-git.mjs';
 const invalid=message=>Object.assign(new Error(message),{status:400});
 export async function storeSettings(pool,defaults){
   const {rows:[row]}=await pool.query('SELECT value,version FROM studio_settings WHERE id=1');
-  return {...defaults,...row?.value,version:row?.version||0};
+  const saved=row?.value||{};
+  const savedShipping=Array.isArray(saved.shipping)?saved.shipping:[];
+  const migrateZeroRates=saved.shippingRatesVersion!==1;
+  return {
+    ...defaults,
+    ...saved,
+    shipping:defaults.shipping.map(rate=>{
+      const current=savedShipping.find(item=>item.key===rate.key);
+      const useDefault=migrateZeroRates&&current?.kobo===0;
+      return {...rate,kobo:useDefault?rate.kobo:Number.isSafeInteger(current?.kobo)&&current.kobo>=0?current.kobo:rate.kobo};
+    }),
+    shippingRatesVersion:1,
+    version:row?.version||0
+  };
 }
 export function mountStudio(app,pool,auth,defaults,origin,limit){
   const root='/api/admin/studio';
@@ -38,7 +51,7 @@ export function mountStudio(app,pool,auth,defaults,origin,limit){
     const amount=v=>Number.isSafeInteger(v)&&v>=0&&v<=100000000;
     const rates=defaults.shipping.map(r=>({...r,kobo:shipping.find(x=>x.key===r.key)?.kobo}));
     if(!amount(serviceFee)||rates.some(r=>!amount(r.kobo))) throw invalid('Fees must be whole amounts in kobo.');
-    const data=JSON.stringify({shipping:rates,serviceFee,maintenance,emailFooter,channels});
+    const data=JSON.stringify({shipping:rates,serviceFee,maintenance,emailFooter,channels,shippingRatesVersion:1});
     const result=version===0?await pool.query('INSERT INTO studio_settings VALUES(1,$1,1) ON CONFLICT DO NOTHING',[data]):
       await pool.query('UPDATE studio_settings SET value=$1,version=version+1 WHERE id=1 AND version=$2',[data,version]);
     if(!result.rowCount)return res.status(409).json({error:'Settings changed. Reload before saving.'});

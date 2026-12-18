@@ -6,6 +6,8 @@ This is a standalone Node.js + PostgreSQL service for customer delivery lookup, 
 
 The storefront in the repository is static HTML/CSS/JS. This service now implements `/api/config`, `/api/checkout`, `/api/verify`, and `/api/paystack/webhook` for a Paystack test/live checkout. It prices every cart line from the published CMS catalog, creates an order record, and only syncs a paid order into tracking after Paystack verification. Customers can look up by generated tracking number or by order reference plus the checkout email.
 
+Checkout delivery is available in Nigeria, the USA, and Canada. The destination rates are NGN 3,500 for Lagos mainland and Island, NGN 6,800 outside Lagos, NGN 47,500 for the USA, and NGN 49,500 for Canada. Customers see the applicable fee before paying; rates can be changed in store settings.
+
 The service includes a server-to-server sync endpoint at `POST /api/internal/orders/sync`. The existing checkout backend should call it only after Paystack (or the configured provider) confirms payment, using `Authorization: Bearer $ORDER_SYNC_SECRET`. It accepts `{ "order": { "orderReference", "customerEmail", "customerName", "orderDate", "products": [{"title","quantity"}] } }`, and is idempotent by order reference. This makes synced paid orders appear in the private dashboard without issuing tracking numbers yet. You can also send `{ "orders": [...] }` to import historical paid orders. The current checkout service source and its order schema are not in this workspace, so the post-payment call still needs to be added in that Railway service.
 
 Do not point a replacement Railway deployment at the storefront root: it would replace the currently deployed app/API. Deploy this folder as its own service.
@@ -33,7 +35,7 @@ The public lookbook includes a photo submission form. `POST /api/lookbook/submis
 6. In Resend, register `POST https://<tracking-api-domain>/api/resend/webhook` for delivered, bounced, failed, and complained events; save the webhook signing secret as `RESEND_WEBHOOK_SECRET`.
 7. In Paystack, set the webhook URL to `POST https://<tracking-api-domain>/api/paystack/webhook`. Paystack will sign the request; the service verifies it and then re-checks the transaction server-side.
 
-For a transfer test in Paystack test mode, leave `channels` enabled as configured by the service (`card` and `bank_transfer`). Start with the shipping variables at `0`, then replace them with your real fees in kobo before going live.
+For a transfer test in Paystack test mode, leave `channels` enabled as configured by the service (`card` and `bank_transfer`). Shipping values are in kobo; set them in Railway or update them in the admin store settings. A zero value means free delivery.
 
 The internal sync endpoint remains available for importing orders from another checkout provider (server-side only):
 

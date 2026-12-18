@@ -466,7 +466,7 @@ function discOff(sub) {
 /* checkout: the "Pay" button and the line saying what is really charged follow the chosen currency too */
 function paintPay() {
   const f = $("#coForm"), lbl = f && $(".lbl", f); if (!lbl) return;
-  const sub = cartTotal(), due = sub - dealFor(sub).off + SVC, flat0 = courFlat(), ship = coCour ? coCour.kobo : flat0 !== null && coShip ? flat0 : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
+  const sub = cartTotal(), due = sub - dealFor(sub).off + SVC, ship = coCour ? coCour.kobo : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
   if (!f.dataset.busy) lbl.textContent = ship === null ? "Pay now" : "Pay " + inCur(due + ship);
   const ch = $("#coCharge"); if (!ch) return;
   const foreign = cur !== shopCur && ship !== null; ch.hidden = !foreign;
@@ -980,10 +980,9 @@ function markNav() {
 let stockHook = null;                                     /* set by the product page so live stock can repaint it */
 let coShip = null, coRates = null, coMode = "form", coDisc = null;       /* checkout: chosen shipping option, rates from /api/config, form or payment-result view */
 /* live courier prices (Admin → Live courier rates): quoted from the filled-in address; each option carries a signed token the server checks at payment.
-   Any problem falls back to the zone prices, so checkout never gets stuck. Orders from abroad can have one flat fee (also set in the Admin). */
+   Any problem falls back to the zone prices, so checkout never gets stuck. */
 const COUR = window.H8_COURIER || {};
 let coCour = null, coCOpts = null, coCState = "idle", coCTimer = 0, coCSeq = 0;
-const courFlat = () => { const c = $("#oCountry"); return COUR.intl && c && c.value !== "Nigeria" ? COUR.intl.flat * 100 : null; };
 function courCustomer() {
   const f = $("#coForm"); if (!f) return null;
   const d = Object.fromEntries(new FormData(f)), t = x => String(x || "").trim();
@@ -1006,16 +1005,15 @@ function fetchCourier(now) {
   }, now ? 0 : 700);
 }
 const STATES = ["Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno", "Cross River", "Delta", "Ebonyi", "Edo", "Ekiti", "Enugu", "FCT (Abuja)", "Gombe", "Imo", "Jigawa", "Kaduna", "Kano", "Katsina", "Kebbi", "Kogi", "Kwara", "Lagos", "Nasarawa", "Niger", "Ogun", "Ondo", "Osun", "Oyo", "Plateau", "Rivers", "Sokoto", "Taraba", "Yobe", "Zamfara"];
-/* delivery countries: Nigeria first (the default), then the countries with their own shipping price, then everyone else */
-const COUNTRIES = ["Nigeria", "United States", "Canada", "Afghanistan", "Albania", "Algeria", "Andorra", "Angola", "Antigua and Barbuda", "Argentina", "Armenia", "Australia", "Austria", "Azerbaijan", "Bahamas", "Bahrain", "Bangladesh", "Barbados", "Belarus", "Belgium", "Belize", "Benin", "Bhutan", "Bolivia", "Bosnia and Herzegovina", "Botswana", "Brazil", "Brunei", "Bulgaria", "Burkina Faso", "Burundi", "Cambodia", "Cameroon", "Cape Verde", "Central African Republic", "Chad", "Chile", "China", "Colombia", "Comoros", "Congo (DRC)", "Congo (Republic)", "Costa Rica", "Côte d’Ivoire", "Croatia", "Cuba", "Cyprus", "Czechia", "Denmark", "Djibouti", "Dominica", "Dominican Republic", "Ecuador", "Egypt", "El Salvador", "Equatorial Guinea", "Eritrea", "Estonia", "Eswatini", "Ethiopia", "Fiji", "Finland", "France", "Gabon", "Gambia", "Georgia", "Germany", "Ghana", "Greece", "Grenada", "Guatemala", "Guinea", "Guinea-Bissau", "Guyana", "Haiti", "Honduras", "Hong Kong", "Hungary", "Iceland", "India", "Indonesia", "Iraq", "Ireland", "Israel", "Italy", "Jamaica", "Japan", "Jordan", "Kazakhstan", "Kenya", "Kuwait", "Kyrgyzstan", "Laos", "Latvia", "Lebanon", "Lesotho", "Liberia", "Libya", "Liechtenstein", "Lithuania", "Luxembourg", "Madagascar", "Malawi", "Malaysia", "Maldives", "Mali", "Malta", "Mauritania", "Mauritius", "Mexico", "Moldova", "Monaco", "Mongolia", "Montenegro", "Morocco", "Mozambique", "Myanmar", "Namibia", "Nepal", "Netherlands", "New Zealand", "Nicaragua", "Niger", "North Macedonia", "Norway", "Oman", "Pakistan", "Palestine", "Panama", "Papua New Guinea", "Paraguay", "Peru", "Philippines", "Poland", "Portugal", "Puerto Rico", "Qatar", "Romania", "Russia", "Rwanda", "Saint Lucia", "Samoa", "Saudi Arabia", "Senegal", "Serbia", "Seychelles", "Sierra Leone", "Singapore", "Slovakia", "Slovenia", "Somalia", "South Africa", "South Korea", "South Sudan", "Spain", "Sri Lanka", "Sudan", "Suriname", "Sweden", "Switzerland", "Taiwan", "Tajikistan", "Tanzania", "Thailand", "Togo", "Trinidad and Tobago", "Tunisia", "Turkey", "Turkmenistan", "Uganda", "Ukraine", "United Arab Emirates", "United Kingdom", "Uruguay", "Uzbekistan", "Venezuela", "Vietnam", "Yemen", "Zambia", "Zimbabwe"];
+const COUNTRIES = ["Nigeria", "United States", "Canada"];
 const CA_PROVINCES = ["Alberta", "British Columbia", "Manitoba", "New Brunswick", "Newfoundland and Labrador", "Northwest Territories", "Nova Scotia", "Nunavut", "Ontario", "Prince Edward Island", "Quebec", "Saskatchewan", "Yukon"];
 const US_STATES = ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "District of Columbia", "Florida", "Georgia", "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire", "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Ohio", "Oklahoma", "Oregon", "Pennsylvania", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont", "Virginia", "Washington", "West Virginia", "Wisconsin", "Wyoming"];
 /* which shipping prices apply to an address (the server checks this again, so it can't be bent from the browser) */
 function coZones(country, state) {
-  if (country === "Nigeria") return state === "Lagos" ? ["mainland", "island"] : state === "FCT (Abuja)" ? ["abuja"] : state === "Rivers" ? ["ph"] : ["outside"];
-  if (country === "Canada") return [state === "Saskatchewan" ? "canada_sk" : "canada"];
+  if (country === "Nigeria") return state === "Lagos" ? ["mainland", "island"] : ["outside"];
   if (country === "United States") return ["usa"];
-  return ["intl"];
+  if (country === "Canada") return ["canada"];
+  return [];
 }
 function initHeroSwipe() {
   const hero = $("#hero"), preview = $("#heroPreview"), track = preview && $(".hero-track", preview);
@@ -1409,7 +1407,7 @@ async function loadRates() {
 }
 function renderTotals() {
   const t = $("#coTotal"); if (!t) return;
-  const flat = courFlat(), sub = cartTotal(), ship = coCour ? coCour.kobo : flat !== null && coShip ? flat : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
+  const sub = cartTotal(), ship = coCour ? coCour.kobo : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
   const set = (el, c) => { el.dataset.cents = c; el.dataset.orig = money(c); el.textContent = money(c); };
   set($("#coSub"), sub);
   const fr = $("#coFeeRow"); if (fr) { fr.hidden = !SVC; set($("#coFee"), SVC); }
@@ -1454,17 +1452,13 @@ async function applyDiscount() {
 }
 function renderShip() {
   const box = $("#coShip"), sel = $("#oState"), cty = $("#oCountry"); if (!box || !sel || !cty) return;
-  const country = cty.value, needsRegion = country === "Nigeria" || country === "Canada" || country === "United States";
+  const country = cty.value, needsRegion = ["Nigeria", "Canada", "United States"].includes(country);
   if (needsRegion && !sel.value) { coShip = null; box.innerHTML = '<p class="ship-hint">Choose your ' + (country === "Canada" ? "province" : "state") + ' to see shipping options.</p>'; }
   else if (!coRates) box.innerHTML = '<p class="ship-hint">Loading shipping options…</p>';
   else if (COUR.on && country === "Nigeria" && (coCState === "loading" || (coCState === "ready" && coCOpts))) {
     const keys = coZones(country, sel.value); if (!keys.includes(coShip)) coShip = keys[0];   /* the zone is still sent: the server checks it against the address */
     if (coCState === "loading") box.innerHTML = '<p class="ship-hint">Getting live delivery prices for your address…</p>';
     else box.innerHTML = coCOpts.map((o, i) => '<label class="ship-opt' + (coCour === o ? " on" : "") + (coCOpts.length < 2 ? " solo" : "") + '"><input type="radio" name="courier" value="' + i + '"' + (coCour === o ? " checked" : "") + '><span class="dot" aria-hidden="true"></span><span class="nm">' + esc(o.name) + (o.eta ? ' <small class="eta">' + esc(o.eta) + "</small>" : "") + '</span><b data-cents="' + o.kobo + '">' + money(o.kobo) + "</b></label>").join("") + '<p class="ship-hint">Prices come straight from the courier for your address.</p>';
-  }
-  else if (courFlat() !== null) {
-    const keys = coZones(country, sel.value); if (!keys.includes(coShip)) coShip = keys[0];
-    box.innerHTML = '<label class="ship-opt on solo"><input type="radio" name="ship" value="' + esc(coShip) + '" checked><span class="dot" aria-hidden="true"></span><span class="nm">International delivery</span><b data-cents="' + courFlat() + '">' + money(courFlat()) + "</b></label>";
   }
   else {
     const keys = coZones(country, sel.value);
@@ -1522,15 +1516,16 @@ function initCheckout() {
   const q = new URLSearchParams(location.search), ref = q.get("reference") || q.get("trxref");
   if (ref) { coMode = "result"; verifyPayment(ref); return; }
   const sel = $("#oState"), cty = $("#oCountry");
-  cty.innerHTML = COUNTRIES.map((x, k) => (k === 3 ? '<option disabled>──────────</option>' : "") + '<option' + (k === 0 ? " selected" : "") + '>' + esc(x) + '</option>').join("");
-  /* the state box follows the country: Nigerian states, Canadian provinces, US states, or a free text box for everywhere else */
+  cty.innerHTML = COUNTRIES.map((x, i) => '<option' + (i === 0 ? " selected" : "") + '>' + esc(x) + '</option>').join("");
+  /* The selected country determines which state or province options are available. */
   const fillRegion = () => {
-    const c = cty.value, list = c === "Nigeria" ? STATES : c === "Canada" ? CA_PROVINCES : c === "United States" ? US_STATES : null;
-    const prev = sel.value;
+    const c = cty.value;
+    const list = c === "Nigeria" ? STATES : c === "Canada" ? CA_PROVINCES : c === "United States" ? US_STATES : null;
+    const prev = list && list.includes(sel.value) ? sel.value : "";
     $("#oStateWrap").hidden = !list; sel.required = !!list;
     $("#oRegionWrap").hidden = !!list;
     $("#oStateLbl").textContent = c === "Canada" ? "Province" : "State";
-    sel.innerHTML = '<option value="" selected disabled></option>' + (list || []).map(x => '<option' + (x === prev ? " selected" : "") + '>' + esc(x) + '</option>').join("");
+    sel.innerHTML = '<option value="" disabled' + (prev ? "" : " selected") + '></option>' + (list || []).map(x => '<option' + (x === prev ? " selected" : "") + '>' + esc(x) + '</option>').join("");
     const home = c === "Nigeria"; $("#oZip").required = !home; $("#oZipLbl").textContent = home ? "Postal code (optional)" : "Postal / ZIP code";
     $("label", $("#oRegionWrap")).textContent = "State / region (optional)";
   };

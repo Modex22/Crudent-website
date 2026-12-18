@@ -40,16 +40,16 @@ function koboEnv(name, fallback = 0) {
   const value = Number.parseInt(process.env[name] || '', 10);
   return Number.isSafeInteger(value) && value >= 0 ? value : fallback;
 }
+function shippingKoboEnv(name, fallback) {
+  const value = Number.parseInt(process.env[name] || '', 10);
+  return Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
 const SHIPPING_RATES = [
-  { key: 'mainland', label: 'Lagos mainland', kobo: koboEnv('SHIPPING_MAINLAND_KOBO') },
-  { key: 'island', label: 'Lagos Island', kobo: koboEnv('SHIPPING_ISLAND_KOBO') },
-  { key: 'abuja', label: 'Abuja', kobo: koboEnv('SHIPPING_ABUJA_KOBO') },
-  { key: 'ph', label: 'Port Harcourt', kobo: koboEnv('SHIPPING_PH_KOBO') },
-  { key: 'outside', label: 'Other Nigeria', kobo: koboEnv('SHIPPING_OUTSIDE_KOBO') },
-  { key: 'canada', label: 'Canada', kobo: koboEnv('SHIPPING_CANADA_KOBO') },
-  { key: 'canada_sk', label: 'Canada (Saskatchewan)', kobo: koboEnv('SHIPPING_CANADA_SK_KOBO') },
-  { key: 'usa', label: 'United States', kobo: koboEnv('SHIPPING_USA_KOBO') },
-  { key: 'intl', label: 'International delivery', kobo: koboEnv('SHIPPING_INTL_KOBO') }
+  { key: 'mainland', label: 'Lagos mainland', kobo: shippingKoboEnv('SHIPPING_MAINLAND_KOBO', 350000) },
+  { key: 'island', label: 'Lagos Island', kobo: shippingKoboEnv('SHIPPING_ISLAND_KOBO', 350000) },
+  { key: 'outside', label: 'Outside Lagos', kobo: shippingKoboEnv('SHIPPING_OUTSIDE_KOBO', 680000) },
+  { key: 'usa', label: 'USA', kobo: shippingKoboEnv('SHIPPING_USA_KOBO', 4750000) },
+  { key: 'canada', label: 'Canada', kobo: shippingKoboEnv('SHIPPING_CANADA_KOBO', 4950000) }
 ];
 
 const defaults = { shipping:SHIPPING_RATES, serviceFee:koboEnv('SERVICE_FEE_KOBO'), channels:['card','bank_transfer'], maintenance:false, emailFooter:'' };
@@ -104,10 +104,10 @@ function secretMatches(candidate, expected) {
   return a.length===b.length&&timingSafeEqual(a,b);
 }
 function checkoutShippingKeys(country, state) {
-  if (country === 'Nigeria') return state === 'Lagos' ? ['mainland', 'island'] : state === 'FCT (Abuja)' ? ['abuja'] : state === 'Rivers' ? ['ph'] : ['outside'];
-  if (country === 'Canada') return [state === 'Saskatchewan' ? 'canada_sk' : 'canada'];
+  if (country === 'Nigeria') return state === 'Lagos' ? ['mainland', 'island'] : ['outside'];
   if (country === 'United States') return ['usa'];
-  return ['intl'];
+  if (country === 'Canada') return ['canada'];
+  return [];
 }
 function checkoutView(order) {
   const customer = order.customer || {};
@@ -368,7 +368,8 @@ async function start() {
       const state = text(customer.state, 100);
       if (!validEmail(email)) throw httpError(400, 'Enter a valid email address.');
       if (!name || !country) throw httpError(400, 'Enter your name and country.');
-      if (['Nigeria', 'Canada', 'United States'].includes(country) && !state) throw httpError(400, 'Choose your state or province.');
+      if (!['Nigeria', 'United States', 'Canada'].includes(country)) throw httpError(400, 'We currently deliver to Nigeria, the USA, and Canada only.');
+      if (!state) throw httpError(400, country === 'Canada' ? 'Choose your province.' : 'Choose your state.');
       const { lines, subtotal } = await catalogCart(req.body?.items);
       const allowedShipping = checkoutShippingKeys(country, state);
       const shippingKey = text(req.body?.shipping, 40);
