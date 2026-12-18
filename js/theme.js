@@ -320,10 +320,26 @@ function closeCart(restoreFocus = true) {
   cartHideT = setTimeout(() => document.documentElement.classList.remove("cart-open"), 480);   /* unlock once it has slid away */
   if (restoreFocus && cartOpener && cartOpener.isConnected && cartOpener.focus) cartOpener.focus({ preventScroll: true });
 }
+function normalizeHeaderCartIcon() {
+  document.querySelectorAll('.hdr-right a[href="#cart"][data-cart="open"]').forEach(link => {
+    link.classList.add("shop-cart-icon");
+    const svg = link.querySelector("svg");
+    if (svg) {
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("width", "26");
+      svg.setAttribute("height", "26");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("focusable", "false");
+      svg.innerHTML = '<path fill-rule="evenodd" clip-rule="evenodd" d="M7 18c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zM1 2v2h2l3.6 7.59-1.35 2.45c-.16.28-.25.61-.25.96 0 1.1.9 2 2 2h12v-2H7.42c-.14 0-.25-.11-.25-.25l.03-.12L8.9 12h7.45c.75 0 1.41-.41 1.75-1.03L21.7 4H5.21l-.94-2H1zm16 16c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z"/>';
+    }
+  });
+}
 function setBadge(n) {
   const bd = $("#badge"); if (!bd) return;
+  const cartLink = bd.closest(".shop-cart-icon");
   const was = +bd.textContent || 0;
   bd.textContent = n; bd.hidden = n < 1;
+  if (cartLink) cartLink.classList.toggle("has-items", n > 0);
   if (n > was) { bd.classList.remove("pop"); void bd.offsetWidth; bd.classList.add("pop"); }
 }
 function showCartMsg(text) {
@@ -1883,6 +1899,7 @@ document.addEventListener("click", e => {
 }, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape" && srchIsOpen()) closeSearch(); });
 addEventListener("pageshow", e => {
+  normalizeHeaderCartIcon();
   setBadge(cartCount());
   if (e.persisted) {                                       /* back/forward cache: the page is shown as it was left, so refresh the cart and unstick checkout */
     closeSearch(false); document.documentElement.classList.remove("srch-open");
@@ -1924,6 +1941,7 @@ document.addEventListener("submit", async e => {
 
 
 /* first paint of the cart (after everything above has been defined) */
+normalizeHeaderCartIcon();
 renderCart();
 if (location.hash === "#cart") setTimeout(openCart, 60);
 
