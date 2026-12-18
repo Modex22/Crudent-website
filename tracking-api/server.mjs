@@ -1,5 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
+import {mountStudio,storeSettings} from './studio.mjs';
+import {mountGit,gitWebhook} from './studio-git.mjs';
 import pg from 'pg';
 import { Resend } from 'resend';
 import { Webhook } from 'svix';
@@ -49,8 +51,8 @@ const SHIPPING_RATES = [
   { key: 'usa', label: 'United States', kobo: koboEnv('SHIPPING_USA_KOBO') },
   { key: 'intl', label: 'International delivery', kobo: koboEnv('SHIPPING_INTL_KOBO') }
 ];
-const SHIPPING_BY_KEY = new Map(SHIPPING_RATES.map(rate => [rate.key, rate]));
-const SERVICE_FEE_KOBO = koboEnv('SERVICE_FEE_KOBO');
+
+const defaults = { shipping:SHIPPING_RATES, serviceFee:koboEnv('SERVICE_FEE_KOBO'), channels:['card','bank_transfer'], maintenance:false, emailFooter:'' };
 
 function httpError(status, message) { const e = new Error(message); e.status = status; return e; }
 function text(x, max = 240) { return typeof x === 'string' ? x.trim().slice(0, max) : ''; }
@@ -237,7 +239,7 @@ async function emailCustomer(record, event, notificationId) {
   const html = `<div style="background:#090909;color:#f4f4f4;padding:36px 22px;font-family:Arial,sans-serif"><div style="max-width:560px;margin:auto;border:1px solid #333;padding:28px"><p style="color:#e21d35;letter-spacing:.2em;font-weight:bold">CRUDENT</p><h1 style="font-size:24px">${escapeHtml(event)}</h1><p>${message}</p><p>Order <b>${escapeHtml(record.order_reference)}</b><br>Tracking number <b>${escapeHtml(record.tracking_number)}</b></p><p>Status: <b>${escapeHtml(record.status)}</b></p>${record.current_location ? `<p>Current location: ${escapeHtml(record.current_location)}</p>` : ''}${record.delivery_note ? `<p>Note: ${escapeHtml(record.delivery_note)}</p>` : ''}${record.estimated_delivery ? `<p>Estimated delivery: ${escapeHtml(new Date(record.estimated_delivery).toLocaleDateString('en-GB'))}</p>` : ''}<p style="margin:28px 0"><a href="${escapeHtml(APP_URL)}/track.html" style="background:#e21d35;color:white;text-decoration:none;padding:14px 22px;font-weight:bold">TRACK YOUR ORDER</a></p></div></div>`;
   try {
     const { data, error } = await RESEND.emails.send({
-      from: process.env.RESEND_FROM_EMAIL, to: [record.customer_email], subject, html,
+      from: process.env.RESEND_FROM_EMAIL, to: [record.customer_email], subject, html:html + '<p>' + escapeHtml((await storeSettings(pool,defaults)).emailFooter) + '</p>',
       idempotencyKey: `tracking-${notificationId}-${attemptNumber}`
     });
     if (error) throw new Error(error.message || 'Resend rejected the email.');
@@ -286,7 +288,7 @@ async function start() {
     res.setHeader('X-Frame-Options', 'DENY');
     if (req.path.startsWith('/admin/')) {
       const images = /^https?:\/\/[^\s;]+$/.test(APP_URL) ? "img-src 'self' data: " + new URL(APP_URL).origin : "img-src 'self' data:";
-      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; " + images + "; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
+      res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' " + (APP_URL ? new URL(APP_URL).origin : "'none'") + "; " + images + "; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
     }
     const origin = req.get('origin');
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -332,6 +334,7 @@ async function start() {
   });
   /* Paystack signs the raw request body with the secret key. Keep this route
      before express.json() so the signature can be checked safely. */
+  gitWebhook(app,pool);
   app.post('/api/paystack/webhook', express.raw({ type: 'application/json', limit: '256kb' }), async (req, res, next) => {
     try {
       if (!PAYSTACK_SECRET_KEY) return res.status(503).json({ error: 'Paystack is not configured.' });
@@ -345,8 +348,15 @@ async function start() {
   });
   app.use(express.json({ limit: '8mb' }));
   mountCatalog(app, pool, publicAdmin, APP_URL);
+  const limitStudio=(req,res,next)=>rateLimit(req,res,next,'studio',30,60);
+  mountGit(app,pool,publicAdmin,limitStudio);
+  mountStudio(app,pool,publicAdmin,defaults,APP_URL,limitStudio);
+  app.get('/admin/studio',(_req,res)=>res.redirect('/admin/tracking'));
+  app.use('/admin/studio-assets',express.static(path.join(__dirname,'public/studio')));
+  app.use('/admin/ace',express.static(path.join(__dirname,'node_modules/ace-builds/src-min-noconflict')));
+  app.get('/admin/sw.js',(_req,res)=>res.sendFile(path.join(__dirname,'public/studio/sw.js')));
 
-  app.get('/api/config', (_req, res) => res.json({ currency: PAYSTACK_CURRENCY, shipping: SHIPPING_RATES, serviceFee: SERVICE_FEE_KOBO }));
+  app.get('/api/config', async (_req,res)=>{const {shipping,serviceFee,maintenance}=await storeSettings(pool,defaults);res.json({currency:PAYSTACK_CURRENCY,shipping,serviceFee,maintenance});});
 
   app.post('/api/checkout', (req, res, next) => rateLimit(req, res, next, 'checkout', 20, 60), async (req, res, next) => {
     try {
@@ -363,18 +373,20 @@ async function start() {
       const allowedShipping = checkoutShippingKeys(country, state);
       const shippingKey = text(req.body?.shipping, 40);
       if (!allowedShipping.includes(shippingKey)) throw httpError(400, 'Choose a valid delivery option for this address.');
-      const rate = SHIPPING_BY_KEY.get(shippingKey);
+      const settings = await storeSettings(pool,defaults);
+      if(settings.maintenance)throw httpError(503,'Checkout is temporarily paused.');
+      const rate = settings.shipping.find(r=>r.key===shippingKey);
       if (!rate) throw httpError(400, 'Choose a valid delivery option.');
       if (text(req.body?.discountCode, 100)) throw httpError(400, 'Discount codes are not configured yet.');
       const reference = `CRU-${Date.now().toString(36).toUpperCase()}-${randomUUID().slice(0, 8).toUpperCase()}`;
       const shippingLabel = rate.label;
-      const total = subtotal + SERVICE_FEE_KOBO + rate.kobo;
-      const order = { id: randomUUID(), reference, email, customer: { name, email, phone: text(customer.phone, 50), address: text(customer.address, 300), city: text(customer.city, 100), state, country, zip: text(customer.zip, 40), notes: text(customer.notes, 1000) }, items: lines, subtotal, discount: 0, fee: SERVICE_FEE_KOBO, shipping: rate.kobo, shipping_label: shippingLabel, total, currency: PAYSTACK_CURRENCY };
+      const total = subtotal + settings.serviceFee + rate.kobo;
+      const order = { id: randomUUID(), reference, email, customer: { name, email, phone: text(customer.phone, 50), address: text(customer.address, 300), city: text(customer.city, 100), state, country, zip: text(customer.zip, 40), notes: text(customer.notes, 1000) }, items: lines, subtotal, discount: 0, fee: settings.serviceFee, shipping: rate.kobo, shipping_label: shippingLabel, total, currency: PAYSTACK_CURRENCY };
       await pool.query(`INSERT INTO checkout_orders(id,reference,email,customer,items,subtotal,discount,fee,shipping,shipping_label,total,currency,status)
         VALUES($1,$2,$3,$4::jsonb,$5::jsonb,$6,0,$7,$8,$9,$10,$11,'initialized')`, [order.id, order.reference, order.email, JSON.stringify(order.customer), JSON.stringify(order.items), order.subtotal, order.fee, order.shipping, order.shipping_label, order.total, order.currency]);
       let payment;
       try {
-        payment = await paystackRequest('/transaction/initialize', { method: 'POST', body: JSON.stringify({ email, amount: total, currency: PAYSTACK_CURRENCY, reference, callback_url: PAYSTACK_CALLBACK_URL || undefined, channels: ['card', 'bank_transfer'], metadata: { orderReference: reference } }) });
+        payment = await paystackRequest('/transaction/initialize', { method: 'POST', body: JSON.stringify({ email, amount: total, currency: PAYSTACK_CURRENCY, reference, callback_url: PAYSTACK_CALLBACK_URL || undefined, channels: settings.channels, metadata: { orderReference: reference } }) });
       } catch (error) {
         await pool.query("UPDATE checkout_orders SET status='failed',updated_at=now() WHERE reference=$1", [reference]);
         throw error;

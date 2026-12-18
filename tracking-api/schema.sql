@@ -100,3 +100,6 @@ CREATE TABLE IF NOT EXISTS checkout_orders (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS checkout_orders_email_time ON checkout_orders(email, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS studio_pushes (sha text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE IF NOT EXISTS studio_settings (id integer PRIMARY KEY CHECK(id=1), value jsonb NOT NULL, version integer NOT NULL);

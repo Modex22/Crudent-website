@@ -22,10 +22,11 @@
     <div id="coDiscRow" class="co-sum-r co-sum-d" hidden><span id="coDiscLbl">Discount</span><b id="coDiscAmt">–</b></div>
     <div id="coFeeRow" class="co-sum-r" hidden><span>Service fee</span><b id="coFee">–</b></div>
     <div class="co-sum-r"><span id="coShipLbl">Shipping</span><b id="coShipAmt">Calculated below</b></div>
-    <div class="co-sum-r co-sum-t"><span>Total</span><b id="coCharge">–</b></div>
+    <div class="co-sum-r co-sum-t"><span>Total</span><b id="coGrand">–</b></div>
   </div>
+  <p id="coCharge" class="co-charge" hidden></p>
   <div id="coResult" class="co-result" aria-live="polite" hidden></div>
-  <form id="coForm" novalidate>
+  <form id="coForm">
     <h2 class="co-h">Your details</h2>
     <div class="fld-2"><div class="fld"><input id="oFirst" name="first" type="text" placeholder=" " autocomplete="given-name" required><label for="oFirst">First name</label></div><div class="fld"><input id="oLast" name="last" type="text" placeholder=" " autocomplete="family-name" required><label for="oLast">Last name</label></div></div>
     <div class="fld"><input id="oEmail" name="email" type="email" placeholder=" " autocomplete="email" required><label for="oEmail">Email address</label></div>

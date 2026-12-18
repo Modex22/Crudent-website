@@ -31,3 +31,7 @@ CREATE TABLE IF NOT EXISTS lookbook_submissions (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS lookbook_submissions_status_time ON lookbook_submissions(status, created_at DESC);
+CREATE TABLE IF NOT EXISTS studio_media (
+  id uuid PRIMARY KEY, name text NOT NULL, folder text NOT NULL, mime text NOT NULL,
+  bytes bytea, image_id uuid REFERENCES catalog_images(id), created_at timestamptz NOT NULL DEFAULT now()
+);

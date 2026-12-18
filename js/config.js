@@ -12,6 +12,11 @@ window.H8_CONFIG = {
 
 /* Public URL of the separately deployed Railway tracking API. Keep this blank when the API shares this site's origin. */
 window.CRUDENT_TRACKING_API_BASE = 'https://tracking-api-production-c89e57af.up.railway.app';
+document.addEventListener('DOMContentLoaded', () => {
+  const script = document.createElement('script');
+  script.src = 'js/studio-content.js';
+  document.head.append(script);
+});
 
 /* Enable with the catalog service's public HTTPS origin after checkout uses the same catalog. */
 window.CRUDENT_CATALOG_API_BASE = 'https://tracking-api-production-c89e57af.up.railway.app';

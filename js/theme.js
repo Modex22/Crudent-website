@@ -178,7 +178,7 @@ function setMenu(open) {
 document.addEventListener("click", e => { const b = e.target.closest("[data-menu]"); if (b) setMenu(b.dataset.menu === "open"); });
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-back]"); if (!b) return;
-  if (menuEl.classList.contains("on")) { setMenu(false); return; }
+  if (menuEl?.classList.contains("on")) { setMenu(false); return; }
   const prior = document.referrer;
   if (prior) { try { if (new URL(prior).origin === location.origin && history.length > 1) { history.back(); return; } } catch (e) {} }
   location.href = "index.html";
@@ -187,7 +187,7 @@ const catalogBase = window.CRUDENT_CATALOG_API_BASE;
 
 /* Wait for the catalog before initializing code that indexes product and variant IDs. */
 function initStorefrontCommerce(catalogUnavailable = false) {
-document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (cartIsOpen()) closeCart(); else if (menuEl.classList.contains("on")) setMenu(false); });
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; if (cartIsOpen()) closeCart(); else if (menuEl?.classList.contains("on")) setMenu(false); });
 
 /* ---- cart: a drawer that slides over whatever page you are on ----
    The cart lives in the visitor's browser (localStorage). Product data comes from assets/products.js, settings from assets/config.js. */
@@ -1779,7 +1779,7 @@ function showPage(d, finalUrl, push, keepScroll) {
   setMenu(false); closeCart(false); closeSearch(false);
   { const lb = $(".lb.on"); if (lb) { lb.classList.remove("on"); document.documentElement.style.overflow = ""; } }
   scrollTo(0, keepScroll ? y : 0);
-  try { initPage(); } catch (e) { console.error(e); }   /* a script error on the new page must never cause a reload */
+  try { initPage(); window.dispatchEvent(new Event("studio-navigation")); } catch (e) { console.error(e); }   /* a script error on the new page must never cause a reload */
   loadStock();                                           /* refresh the stock numbers on every page change */
 }
 document.addEventListener("click", e => {

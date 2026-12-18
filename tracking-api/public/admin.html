@@ -4,14 +4,14 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">
-  <meta name="theme-color" content="#080808"><title>CRUDENT · Tracking admin</title>
-  <link rel="stylesheet" href="/admin/tracking.css">
+  <meta name="theme-color" content="#080808"><title>CRUDENT STUDIO</title>
+  <link rel="stylesheet" href="/admin/tracking.css"><link rel="stylesheet" href="/admin/studio-assets/studio.css"><link rel="manifest" href="/admin/studio-assets/app.webmanifest"><link rel="apple-touch-icon" href="/admin/studio-assets/icon-192.png">
 </head>
 <body>
   <main class="shell">
     <section class="login-card" id="loginPanel" aria-labelledby="loginTitle">
       <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
-      <p class="eyebrow">PRIVATE ADMIN</p><h1 id="loginTitle">Store admin</h1>
+      <p class="eyebrow">PRIVATE ADMIN</p><h1 id="loginTitle">CRUDENT STUDIO</h1>
       <p class="muted">Sign in to manage products and order tracking.</p>
       <form id="loginForm">
         <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
@@ -24,13 +24,14 @@
     <section id="adminApp" hidden>
       <header class="topbar">
         <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
-        <button class="button quiet" id="logoutButton" type="button">Sign out</button>
+        <div><button class="button quiet" id="collapseNav" type="button">Sidebar</button><button class="button quiet" id="themeSwitch" type="button">Appearance</button></div><button class="button quiet" id="logoutButton" type="button">Sign out</button>
       </header>
-      <nav class="admin-nav" aria-label="Store admin">
+      <nav class="admin-nav" aria-label="Studio"><button class="button" data-studio="Overview">Overview</button>
         <button class="button" type="button" id="trackingTab" aria-controls="trackingWorkspace" aria-pressed="true">Tracking</button>
         <button class="button" type="button" id="productsTab" aria-controls="productsWorkspace" aria-pressed="false">Products</button>
         <button class="button" type="button" id="lookbookTab" aria-controls="lookbookWorkspace" aria-pressed="false">Fan lookbook</button>
-      </nav>
+      <button class="button" data-studio="Orders">Orders</button><button class="button" data-studio="Editor">Editor</button><button class="button" data-studio="Code">Code &amp; sync</button><button class="button" data-studio="Media">Media</button><button class="button" data-studio="Settings">Settings</button></nav>
+      <section id="studioWorkspace" hidden><div class="toolbar"><h1 id="studioTitle"></h1></div><div id="studioBody"></div><p id="studioMessage" role="status"></p></section>
       <div id="trackingWorkspace">
       <div class="toolbar"><div><h1>Delivery control</h1><p class="muted">Manage shipment records and customer updates.</p></div><button class="button primary" id="newButton" type="button">+ New tracking</button></div>
       <div class="layout">
@@ -42,7 +43,7 @@
           <div class="empty-state" id="emptyState"><span class="empty-mark">C</span><h2>Select a shipment</h2><p class="muted">Choose a tracking record, or create one for a paid order.</p></div>
           <div id="createPanel" hidden>
             <div class="section-heading"><div><p class="eyebrow">NEW SHIPMENT</p><h2>Create tracking record</h2></div><button class="button quiet" type="button" data-close-create>Cancel</button></div>
-            <p class="callout">This workspace has no connection to the live checkout database yet. Enter the paid order details below; the record is linked by order number.</p>
+            <p class="callout">Use this form for orders recorded outside checkout. Verified Paystack orders appear in the shipment list automatically.</p>
             <form id="createForm" class="form-grid">
               <label>Order number<input name="orderReference" required maxlength="120" autocomplete="off"></label>
               <label>Customer email<input name="customerEmail" type="email" required maxlength="254" autocomplete="email"></label>
@@ -131,6 +132,7 @@
   </main>
   <script src="/admin/lookbook.js" defer></script>
   <script src="/admin/products.js" defer></script>
+  <script src="/admin/ace/ace.js" defer></script><script src="/admin/studio-assets/studio.js" defer></script>
   <script src="/admin/tracking.js" defer></script>
 </body>
 </html>
