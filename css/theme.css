@@ -709,6 +709,7 @@ html.js body[data-view="cart"] main{visibility:hidden;animation:cart-reveal 0s 2
 .look-heart[aria-pressed="true"] svg { fill: #ed253c; stroke: #fff; }
 .look button:focus-visible { outline: 2px solid white; outline-offset: -3px; }
 .look-empty { padding: 50px 12px; text-align: center; color: var(--muted); }
+body:not([data-view="lookbook"]) .look-submit { display: none; }
 .look-submit { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 28px; width: min(calc(100% - 26px), 820px); margin: 10px auto 64px; padding: clamp(22px, 5vw, 42px); border: 1px solid var(--line); background: var(--panel); }
 .look-submit-copy { align-self: start; }
 .look-submit-kicker { margin: 0 0 8px; color: var(--signal); font-size: 11px; letter-spacing: .14em; text-transform: uppercase; }

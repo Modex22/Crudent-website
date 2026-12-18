@@ -1,4 +1,5 @@
 (() => {
+  if (document.body?.dataset.view !== 'lookbook') return;
   const form = document.getElementById('lookSubmitForm');
   const grid = document.getElementById('lookGrid');
   const message = document.getElementById('lookSubmitMessage');
