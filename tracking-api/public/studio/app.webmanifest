@@ -1,0 +1,10 @@
+{
+  "name":"CRUDENT STUDIO",
+  "short_name":"CRUDENT STUDIO",
+  "start_url":"/admin/tracking",
+  "scope":"/admin/",
+  "display":"standalone",
+  "background_color":"#080808",
+  "theme_color":"#080808",
+  "icons":[{"src":"/admin/studio-assets/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]
+}
