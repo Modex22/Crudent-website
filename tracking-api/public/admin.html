@@ -2,8 +2,6 @@
 <html lang="en">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&display=swap">
   <meta name="theme-color" content="#080808"><title>CRUDENT STUDIO</title>
   <link rel="stylesheet" href="/admin/tracking.css"><link rel="stylesheet" href="/admin/studio-assets/studio.css"><link rel="manifest" href="/admin/studio-assets/app.webmanifest"><link rel="apple-touch-icon" href="/admin/studio-assets/icon-192.png">
 </head>
@@ -24,9 +22,10 @@
     <section id="adminApp" hidden>
       <header class="topbar">
         <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
-        <div><button class="button quiet" id="collapseNav" type="button">Sidebar</button><button class="button quiet" id="themeSwitch" type="button">Appearance</button></div><button class="button quiet" id="logoutButton" type="button">Sign out</button>
+        <span class="studio-label">STORE CONTROL / STUDIO</span><button class="button quiet" id="logoutButton" type="button">Sign out</button>
       </header>
       <nav class="admin-nav" aria-label="Studio"><button class="button" data-studio="Overview">Overview</button>
+        <button class="button" type="button" data-studio="Analytics">Analytics</button>
         <button class="button" type="button" id="trackingTab" aria-controls="trackingWorkspace" aria-pressed="true">Tracking</button>
         <button class="button" type="button" id="productsTab" aria-controls="productsWorkspace" aria-pressed="false">Products</button>
         <button class="button" type="button" id="lookbookTab" aria-controls="lookbookWorkspace" aria-pressed="false">Fan lookbook</button>
@@ -98,6 +97,8 @@
               <label>Product name<input name="title" required maxlength="160"></label>
               <label>Product URL handle<input name="handle" required maxlength="100" pattern="[a-z0-9]+(-[a-z0-9]+)*" placeholder="example-product"></label>
               <label class="wide">Description<textarea name="text" rows="4" maxlength="8000"></textarea></label>
+              <label class="check wide"><input name="soldOut" type="checkbox"> Mark entire product sold out</label>
+              <p class="hint wide">Publish to show SOLD OUT in the shop. Stock counts are kept so you can reopen sales later.</p>
               <fieldset class="product-block wide">
                 <legend>Photos</legend>
                 <p class="hint muted">The first image is the cover. Upload JPG, PNG, or WebP, up to 5 MB each.</p>
@@ -105,10 +106,11 @@
                 <label class="product-upload">Upload photos<input id="productUpload" type="file" accept="image/jpeg,image/png,image/webp" multiple></label>
               </fieldset>
               <fieldset class="product-block wide">
-                <legend>Sizes and prices</legend>
+                <legend>Sizes, colorways and prices</legend>
                 <p class="hint muted">Enter prices in naira. Leave original price blank for a regular price and stock blank for untracked stock.</p>
                 <div id="productVariants" class="product-variants"></div>
-                <button class="button" id="addProductSize" type="button">+ Add size</button>
+                <p class="hint">Add a row for each size and colorway, such as M / Black and M / Red. Leave all colorways blank for a size-only product. Set stock to 0 to sell out one variant.</p>
+                <button class="button" id="addProductSize" type="button">+ Add size / colorway</button>
               </fieldset>
               <div class="product-actions wide">
                 <button class="button" name="action" value="draft" type="submit">Save draft</button>

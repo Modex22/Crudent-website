@@ -109,12 +109,13 @@ window.createProductAdmin = function createProductAdmin(api, message) {
     row.dataset.id = variant.id || '';
     row.append(
       inputField('Size', 'size', variant.o?.[0], { required: true, maxLength: 30, placeholder: 'e.g. XL' }),
+      inputField('Colorway', 'colorway', variant.o?.[1], { maxLength: 40, placeholder: 'e.g. Black / Red' }),
       inputField('Selling price (₦)', 'price', variant.p ? variant.p / 100 : '', { type: 'number', required: true, min: '0.01', step: '0.01' }),
       inputField('Original price (₦)', 'original', variant.w ? variant.w / 100 : '', { type: 'number', min: '0.01', step: '0.01' }),
       inputField('Stock', 'stock', variant.s, { type: 'number', min: '0', max: '100000', step: '1' }),
       inputField('Available', 'enabled', variant.en !== false, { type: 'checkbox' }),
-      button('Remove size', null, () => {
-        if (variants.childElementCount < 2) return message(feedback, 'Keep at least one size.', 'error');
+      button('Remove variant', null, () => {
+        if (variants.childElementCount < 2) return message(feedback, 'Keep at least one variant.', 'error');
         row.remove();
         $('#addProductSize').focus();
       })
@@ -140,6 +141,7 @@ window.createProductAdmin = function createProductAdmin(api, message) {
     fields.handle.readOnly = Boolean(record);
     fields.handle.dataset.custom = '';
     fields.text.value = product?.text || '';
+    fields.soldOut.checked = product?.soldOut === true;
     $('#productTitle').textContent = product ? 'Edit product' : 'New product';
     paintStatus();
     message(feedback, '');
@@ -168,12 +170,13 @@ window.createProductAdmin = function createProductAdmin(api, message) {
     return {
       title: fields.title.value,
       text: fields.text.value,
+      soldOut: fields.soldOut.checked,
       images,
       variants: Array.from(variants.children, row => {
         const field = key => row.querySelector('[data-field="' + key + '"]');
         return {
           id: row.dataset.id,
-          o: [field('size').value],
+          o: [field('size').value, field('colorway').value.trim()],
           p: toMinorUnits(field('price').value),
           w: toMinorUnits(field('original').value),
           s: field('stock').value === '' ? null : Number(field('stock').value),
@@ -238,7 +241,7 @@ window.createProductAdmin = function createProductAdmin(api, message) {
   $('#productSearch').addEventListener('input', renderList);
   $('#newProduct').addEventListener('click', () => open(null));
   $('#addProductSize').addEventListener('click', () => {
-    if (variants.childElementCount >= 30) return message(feedback, 'You can add up to 30 sizes.', 'error');
+    if (variants.childElementCount >= 30) return message(feedback, 'You can add up to 30 size and color combinations.', 'error');
     addSize({}, true);
   });
   fields.handle.addEventListener('input', () => { fields.handle.dataset.custom = 'true'; });

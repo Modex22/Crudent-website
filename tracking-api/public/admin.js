@@ -18,7 +18,8 @@
   const dateTime = (value) => value ? new Date(value).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'}) : '—';
   const productAdmin = window.createProductAdmin?.(api, message);
   const lookbookAdmin = window.createLookbookAdmin?.(api, message);
-  function signOut() { token='';sessionStorage.removeItem(tokenKey);loginPanel.hidden=false;app.hidden=true;$('#loginPassword').value='';productAdmin?.reset(); }
+  const studio = window.createStudio?.(api);
+  function signOut() { token='';sessionStorage.removeItem(tokenKey);loginPanel.hidden=false;app.hidden=true;$('#loginPassword').value='';productAdmin?.reset();studio?.reset(); }
   function fillOptions(select, items, value) { select.innerHTML=items.map(x=>`<option${x===value?' selected':''}>${esc(x)}</option>`).join(''); }
   async function loadRecords(q='') {
     const list=$('#recordList'); list.innerHTML='<p class="admin-empty">Loading tracking records…</p>';
@@ -50,7 +51,7 @@
     try {const data=await api('/api/admin/login',{method:'POST',body:JSON.stringify({email:$('#loginEmail').value,password:$('#loginPassword').value})});token=data.token;sessionStorage.setItem(tokenKey,token);$('#loginPassword').value='';await showApp();}
     catch(error){message(msg,error.message,'error');}
   });
-  async function showApp(){try{await api('/api/admin/me');loginPanel.hidden=true;app.hidden=false;fillOptions($('#statusSelect'),statuses,statuses[0]);fillOptions($('#providerSelect'),providers,providers[0]);await loadRecords();}catch{signOut();}}
+  async function showApp(){try{await api('/api/admin/me');loginPanel.hidden=true;app.hidden=false;fillOptions($('#statusSelect'),statuses,statuses[0]);fillOptions($('#providerSelect'),providers,providers[0]);await Promise.all([loadRecords(),studio?.home()]);}catch{signOut();}}
   $('#logoutButton').addEventListener('click',signOut);
   $('#newButton').addEventListener('click',()=>{selectedId=null;$('#emptyState').hidden=true;$('#recordPanel').hidden=true;$('#createPanel').hidden=false;$('#createMessage').textContent='';$('#createForm').reset();$('#createForm').elements.notify.checked=true;});
   document.querySelectorAll('[data-close-create]').forEach(b=>b.addEventListener('click',()=>{$('#createPanel').hidden=true;$('#emptyState').hidden=false;}));

@@ -1,6 +1,7 @@
 import express from 'express';
 import {randomUUID,createHash} from 'node:crypto';
 import {gitState} from './studio-git.mjs';
+import {mountAnalytics} from './analytics.mjs';
 const invalid=message=>Object.assign(new Error(message),{status:400});
 export async function storeSettings(pool,defaults){
   const {rows:[row]}=await pool.query('SELECT value,version FROM studio_settings WHERE id=1');
@@ -20,6 +21,7 @@ export async function storeSettings(pool,defaults){
   };
 }
 export function mountStudio(app,pool,auth,defaults,origin,limit){
+  mountAnalytics(app,pool,auth);
   const root='/api/admin/studio';
   app.get(root+'/overview',auth,async(req,res)=>{
     const {rows:[stats]}=await pool.query(`SELECT

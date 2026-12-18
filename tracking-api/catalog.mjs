@@ -27,23 +27,27 @@ function matchesImageType(bytes, mime) {
   return mime === 'image/webp' && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
 }
 
-function productDraft(input, handle, previous, published) {
+export function productDraft(input, handle, previous, published) {
   const title = string(input?.title, 160);
   if (!title) throw invalid('Enter a product name.');
   if (!Array.isArray(input.images) || input.images.length > 12 || input.images.some(src => typeof src !== 'string' || !validImagePath(src))) {
     throw invalid('Use up to 12 uploaded or existing catalog photos.');
   }
   if (!Array.isArray(input.variants) || input.variants.length < 1 || input.variants.length > 30) {
-    throw invalid('Add between 1 and 30 sizes.');
+    throw invalid('Add between 1 and 30 size and color combinations.');
   }
 
   const oldVariants = new Map([...(published?.variants || []), ...(previous?.variants || [])].map(variant => [variant.id, variant]));
+  const hasColors = input.variants.some(variant => string(variant?.o?.[1], 40));
+  const soldOut = input.soldOut === undefined ? previous?.soldOut === true : input.soldOut === true;
   const sizes = new Set();
   const ids = new Set();
   const variants = input.variants.map(variant => {
     const size = string(variant?.o?.[0], 30).toLowerCase();
-    if (!size || sizes.has(size)) throw invalid('Give each size a different name.');
-    sizes.add(size);
+    const color = string(variant?.o?.[1], 40);
+    const combination = JSON.stringify([size, color.toLowerCase()]);
+    if (!size || (hasColors && !color) || sizes.has(combination)) throw invalid('Give every variant a unique size and colorway. Fill every colorway when using colors.');
+    sizes.add(combination);
     const { p, w, s } = variant;
     const validPrice = Number.isSafeInteger(p) && p > 0 && p <= MAX_PRICE_KOBO;
     if (!validPrice) throw invalid('Enter a selling price greater than zero for every size.');
@@ -57,7 +61,7 @@ function productDraft(input, handle, previous, published) {
     const id = variant.id || (handle + '--' + randomUUID());
     ids.add(id);
     const en = variant.en !== false;
-    return { id, o: [size], p, ...(w === null ? {} : { w }), s, en, a: en && (s === null || s > 0) };
+    return { id, o: hasColors ? [size, color] : [size], p, ...(w === null ? {} : { w }), s, en, a: !soldOut && en && (s === null || s > 0) };
   });
 
   const enabled = variants.filter(variant => variant.en);
@@ -69,7 +73,7 @@ function productDraft(input, handle, previous, published) {
   const sale = wmin && wmin > pmin ? Math.round(100 * (wmin - pmin) / wmin) : 0;
   return {
     ...previous, handle, title, text: string(input.text, 8000), images: [...new Set(input.images)],
-    options: ['Size'], variants, url: 'product.html?handle=' + handle + '&variant=' + variants[0].id,
+    options: hasColors ? ['Size', 'Colorway'] : ['Size'], soldOut, variants, url: 'product.html?handle=' + handle + '&variant=' + variants[0].id,
     available: variants.some(variant => variant.a), pmin, pmax: Math.max(...prices),
     wmin, wmax: originalPrices.length ? Math.max(...originalPrices) : null, sale,
     untracked: variants.some(variant => variant.s === null),

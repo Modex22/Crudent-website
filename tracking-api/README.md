@@ -69,6 +69,19 @@ await fetch(`${process.env.TRACKING_SERVICE_URL}/api/internal/orders/sync`, {
 
 ## Product CMS
 
+### Studio, analytics, colorways and sold out
+
+The existing `/admin/tracking` address opens Studio after sign-in. Navigation scrolls horizontally on phones. The CMS uses the storefront logo, locally served Anton font, and Crudent red/black styling.
+
+- **Analytics:** choose 7, 30 or 90 days for verified payment totals, paid orders, average order, items sold, daily sales and best sellers. Dates use Lagos time. Successful NGN payments count by payment date, with creation date as a fallback for older records. Payment totals include delivery/service fees. Recorded test payments are included; visitor analytics and profit are not measured. Checkout status counts use checkout creation date.
+- **Colorways:** Products → select a product → add one variant row per size/color combination (e.g. M / Black and M / Red). Each has its own price, stock and availability. Fill all colorways or leave all blank for a size-only product. Upload photos of the colorways in the shared product gallery. Save draft, then Publish. The storefront selectors, quick add, cart and order details retain the selected colorway.
+- **Sold out:** check “Mark entire product sold out” and Publish. The product remains visible but cannot be purchased. Stock values are retained. Uncheck and Publish to reopen sales; individual zero-stock/disabled variants remain unavailable. Set one variant's stock to 0 to sell out only that combination.
+- **Code sync:** downloaded `products-local.json` now includes product-level `soldOut` and variant-level `colorway`. Keep existing IDs. Upload saves drafts; publish in the CMS as before.
+
+Deploy the updated Tracking API for the CMS changes. Deploy the storefront change too so previously saved carts drop manually sold-out products. No new environment variables or database migration are required.
+
+Verification: run `npm test` inside `tracking-api` for catalog rules and analytics SQL using an isolated in-memory PostgreSQL (PGlite). From the repository root, after installing its Playwright dependency and Chromium, run `node tracking-api/test/cms-browser.mjs` for local browser checks. The browser test uses an isolated database and test authentication; it does not contact the production API or initiate payments.
+
 ### Edit products in code
 
 From the `tracking-api` folder, run `npm run products:download` and sign in with the existing CMS admin email and password. This writes `products-local.json` and a private sync state file in that folder. The file contains CMS drafts, including unpublished products. Password input is hidden and neither the password nor session token is saved.

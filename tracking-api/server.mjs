@@ -138,18 +138,18 @@ async function catalogCart(items) {
     const q = Number(line?.q);
     if (!Number.isSafeInteger(q) || q < 1 || q > 99) throw httpError(400, 'Choose a valid quantity.');
     const match = variants.get(id);
-    if (!match || match.variant.en === false || (match.variant.s !== null && match.variant.s !== undefined && match.variant.s < q)) {
+    if (!match || match.product.soldOut === true || match.variant.en === false || (match.variant.s !== null && match.variant.s !== undefined && match.variant.s < q)) {
       throw httpError(409, 'One of the items in your cart is no longer available.');
     }
     const price = Number(match.variant.p);
     if (!Number.isSafeInteger(price) || price <= 0) throw httpError(409, 'One of the items in your cart has an invalid price.');
-    lines.push({ id, handle: match.product.handle, title: text(match.product.title, 160), options: (match.variant.o || []).map(value => ({ name: 'Size', value: text(value, 40) })), q, unitPrice: price, total: price * q });
+    lines.push({ id, handle: match.product.handle, title: text(match.product.title, 160), options: (match.variant.o || []).map((value, index) => ({ name: text(match.product.options?.[index] || 'Option', 40), value: text(value, 40) })), q, unitPrice: price, total: price * q });
   }
   return { lines, subtotal: lines.reduce((total, line) => total + line.total, 0) };
 }
 async function syncCheckoutOrder(order) {
   const customer = order.customer || {};
-  const products = (Array.isArray(order.items) ? order.items : []).map(item => ({ title: text(item.title, 120), quantity: Math.max(1, Math.min(99, Number(item.q || 1))) })).filter(item => item.title);
+  const products = (Array.isArray(order.items) ? order.items : []).map(item => ({ title: text([item.title, ...(item.options || []).map(option => option.value)].filter(Boolean).join(' / '), 240), quantity: Math.max(1, Math.min(99, Number(item.q || 1))) })).filter(item => item.title);
   const before = await pool.query('SELECT id FROM tracking_records WHERE order_reference=$1', [order.reference]);
   const { rows } = await pool.query(`INSERT INTO tracking_records(order_reference,customer_email,customer_name,order_date,products,status)
     VALUES($1,$2,$3,$4,$5::jsonb,'Order Confirmed')
@@ -290,6 +290,7 @@ async function start() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
+    if (req.path.startsWith('/api/admin/')) res.setHeader('Cache-Control', 'no-store');
     if (req.path.startsWith('/admin/')) {
       const images = /^https?:\/\/[^\s;]+$/.test(APP_URL) ? "img-src 'self' data: " + new URL(APP_URL).origin : "img-src 'self' data:";
       res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' " + (APP_URL ? new URL(APP_URL).origin : "'none'") + "; " + images + "; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");

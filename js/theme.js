@@ -249,11 +249,14 @@ const CART_KEY = "h8-cart";
 let CART = [];
 function loadCart() {
   try { CART = (JSON.parse(localStorage.getItem(CART_KEY) || "[]") || []).filter(l => l && VAR[l.id] && l.q > 0); } catch (e) { CART = []; }
+  const before = JSON.stringify(CART);
+  trimCartToStock();
+  if (JSON.stringify(CART) !== before) saveCart();
 }
 function saveCart() { if (!catalogUnavailable) try { localStorage.setItem(CART_KEY, JSON.stringify(CART)); } catch (e) {} }
 const maxFor = id => { const e = VAR[id]; return e && e.v.s !== null && e.v.s !== undefined ? Math.max(0, e.v.s) : 0; };   /* 0 = no limit */
 function trimCartToStock() {                              /* drop lines that sold out and cap the rest at what is left */
-  CART = CART.filter(l => { const e = VAR[l.id]; return e && !(e.v.s !== null && e.v.s !== undefined && e.v.s <= 0); });
+  CART = CART.filter(l => { const e = VAR[l.id]; return e && !e.p.soldOut && e.v.en !== false && !(e.v.s !== null && e.v.s !== undefined && e.v.s <= 0); });
   CART.forEach(l => { const m = maxFor(l.id); if (m > 0 && l.q > m) l.q = m; });
 }
 const cartCount = () => CART.reduce((a, l) => a + l.q, 0);
@@ -689,7 +692,7 @@ function initProduct() {
   const showStock = () => {
     if (!sc) return;
     const n = stock(), low = (STG.stock && STG.stock.low) ? lowN() : (+sc.dataset.low || 5), sb = groups.length && $('.size[aria-checked="true"]', groups[sizeIdx]), sz = sb ? sb.textContent.trim() : null;
-    const on = n !== null && n > 0 && n <= low;
+    const on = curV?.a && n !== null && n > 0 && n <= low;
     sc.hidden = !on; if (!on) return;
     $(".txt", sc).textContent = "Only " + n + " left" + (sc.dataset.multi && sz ? " in " + sz : "");
     $$(".pips i", sc).forEach((p, k) => p.classList.toggle("on", k < n));
@@ -1933,7 +1936,7 @@ async function loadStock() {
   stockAt = Date.now();
   try {
     const r = await apiJson("/api/stock.json"); if (!r.ok || !r.j || !r.j.live || !r.j.stock) return;
-    Object.keys(r.j.stock).forEach(id => { const e = VAR[id]; if (!e || e.v.s === null || e.v.s === undefined) return; e.v.s = r.j.stock[id]; e.v.a = e.v.en !== false && r.j.stock[id] > 0; });
+    Object.keys(r.j.stock).forEach(id => { const e = VAR[id]; if (!e || e.v.s === null || e.v.s === undefined) return; e.v.s = r.j.stock[id]; e.v.a = !e.p.soldOut && e.v.en !== false && r.j.stock[id] > 0; });
     const before = JSON.stringify(CART); trimCartToStock();
     if (JSON.stringify(CART) !== before) saveCart();
     renderCart(); if (stockHook) stockHook();

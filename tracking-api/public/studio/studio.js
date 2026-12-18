@@ -21,10 +21,53 @@ window.createStudio = function(api) {
     el('h2','Recent activity');if(!d.activity.length)el('p','No recorded activity yet.');
     for(const a of d.activity)el('p',date(a.at)+' · '+a.label);
     el('h2','Publishing');el('p',d.apiDeployment?'Running API deployment · '+d.apiDeployment:'API is responding. No Railway deployment ID reported.');
-    el('p','Traffic analytics provider is unconfigured.');
+    action('View sales analytics',()=>open('Analytics'));
     if(!d.git.connected){el('p','Connect GitHub using STUDIO_GITHUB_TOKEN in Railway.');return;}
     const repo=await api(root+'/repo');if(n!==generation)return;
     for(const c of repo.commits)el('p',c.sha.slice(0,7)+' · '+c.message.split('\n')[0]);
+  }
+  async function analytics(n){
+    const controls=el('div');controls.className='actions';
+    const range=select('Reporting period',['Last 7 days','Last 30 days','Last 90 days'],controls);range.value='Last 30 days';
+    const report=el('div');report.className='analytics-report';let sequence=0;
+    async function load(){
+      const request=++sequence;report.setAttribute('aria-busy','true');say('Loading sales analytics…');
+      try {
+        const d=await api(root+'/analytics?days='+[7,30,90][range.selectedIndex]);
+        if(n!==generation||request!==sequence)return;
+        report.replaceChildren();say('');
+        el('p',d.from+' — '+d.to+' · Lagos time · NGN',report);
+        const metrics=el('dl',null,report);metrics.className='metrics analytics-metrics';
+        for(const [key,label,currency] of [['revenue','Verified payments',true],['orders','Paid orders'],['averageOrder','Average order',true],['units','Items sold']]){
+          const card=el('div',null,metrics);el('dt',label,card);el('dd',currency?money(d[key]):d[key],card);
+        }
+        el('p','Successful NGN payments, including delivery and service fees. Product sales: '+money(d.productSales)+'. Recorded test payments are included.',report);
+        const chart=el('section',null,report);chart.className='analytics-card';el('h2','Daily sales',chart);
+        if(!Number(d.orders))el('p','No successful payments in this period. Your sales will appear here after payment verification.',chart);
+        const bars=el('div',null,chart);bars.className='sales-chart';bars.setAttribute('role','img');bars.setAttribute('aria-label','Daily verified payments. Exact values are available in Daily breakdown below.');
+        const max=Math.max(1,...d.daily.map(day=>Number(day.revenue)));
+        for(const day of d.daily){const bar=el('span',null,bars);bar.style.height=Math.max(1,Number(day.revenue)/max*100)+'%';bar.title=day.day+': '+money(day.revenue)+' / '+day.orders+' orders';}
+        const endpoints=el('div',null,chart);endpoints.className='chart-dates';el('span',d.from,endpoints);el('span',d.to,endpoints);
+        const detail=el('details',null,chart);el('summary','Daily breakdown',detail);
+        table(['Date','Payments','Orders'],d.daily.map(day=>[day.day,money(day.revenue),day.orders]),detail);
+        const split=el('div',null,report);split.className='analytics-columns';
+        const top=el('section',null,split);top.className='analytics-card';el('h2','Best sellers',top);
+        if(!d.topProducts.length)el('p','No product sales yet.',top);
+        else table(['Product','Units','Product sales'],d.topProducts.map(p=>[p.title,p.units,money(p.revenue)]),top);
+        const payments=el('section',null,split);payments.className='analytics-card';el('h2','Checkout payments',payments);
+        el('p','Current payment status of checkouts created in this period.',payments);
+        if(!d.payments.length)el('p','No checkouts yet.',payments);
+        else table(['Status','Checkouts'],d.payments.map(p=>[p.status,p.count]),payments);
+      } finally {if(n===generation&&request===sequence)report.removeAttribute('aria-busy');}
+    }
+    range.onchange=()=>load().catch(e=>say(e.message));
+    action('Refresh',load,controls);await load();
+  }
+  function table(headers,rows,parent){
+    const wrap=el('div',null,parent);wrap.className='table-scroll';
+    const table=el('table',null,wrap),head=el('tr',null,el('thead',null,table));
+    headers.forEach(text=>{const th=el('th',text,head);th.scope='col';});
+    const tbody=el('tbody',null,table);rows.forEach(values=>{const row=el('tr',null,tbody);values.forEach(value=>el('td',value,row));});
   }
   async function orders(n){
     const input=field('Find order or email',''),list=el('div');let seq=0;
@@ -130,15 +173,13 @@ window.createStudio = function(api) {
   async function open(name){reset();const n=generation;$('studioTitle').textContent=name;
     for(const id of ['trackingWorkspace','productsWorkspace','lookbookWorkspace'])$(id).hidden=true;$('studioWorkspace').hidden=false;
     nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.studio===name)));
-    try{await ({Overview:home,Orders:orders,Settings:settings,Media:media,Editor:n=>workspace(n,true),Code:n=>workspace(n,false)})[name](n);}catch(e){if(n===generation)say(e.message);}
+    try{await ({Overview:home,Analytics:analytics,Orders:orders,Settings:settings,Media:media,Editor:n=>workspace(n,true),Code:n=>workspace(n,false)})[name](n);}catch(e){if(n===generation)say(e.message);}
   }
   nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
     if(dirty&&!confirm('Leave this workspace and discard unsaved changes?')){e.stopImmediatePropagation();return;}
     if(b.dataset.studio)open(b.dataset.studio);else{reset();$('studioWorkspace').hidden=true;nav.querySelectorAll('[data-studio]').forEach(x=>x.setAttribute('aria-pressed','false'));}},true);
   addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue='';}});
-  document.documentElement.dataset.theme=localStorage.getItem('studio-theme')||(matchMedia('(prefers-color-scheme:light)').matches?'light':'dark');
-  $('themeSwitch').onclick=()=>{const h=document.documentElement;h.dataset.theme=h.dataset.theme==='light'?'dark':'light';localStorage.setItem('studio-theme',h.dataset.theme);};
-  $('collapseNav').onclick=()=>document.body.classList.toggle('compact');
+  document.documentElement.dataset.theme='dark';
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/admin/sw.js',{scope:'/admin/'}).catch(()=>{});
   return {home:()=>open('Overview'),reset};
 };
