@@ -1159,6 +1159,14 @@ function initNewRelease() {
     const next=cards[Math.max(0,Math.min(cards.length-1,active+(e.key==='ArrowRight'?1:-1)))];
     if(next)rail.scrollBy({left:(next.offsetLeft+next.offsetWidth/2)-(rail.scrollLeft+rail.clientWidth/2),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
   });
+  $$('.new-release-control').forEach(button => {
+    button.addEventListener('click', () => {
+      const active=cards.findIndex(card=>card.classList.contains('is-center'));
+      const direction=button.dataset.release==='next'?1:-1;
+      const next=cards[Math.max(0,Math.min(cards.length-1,active+direction))];
+      if(next)rail.scrollBy({left:(next.offsetLeft+next.offsetWidth/2)-(rail.scrollLeft+rail.clientWidth/2),behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    });
+  });
   const center = cards[Math.min(2, cards.length-1)];
   if(center) rail.scrollLeft=center.offsetLeft+center.offsetWidth/2-rail.clientWidth/2;
   markCenter();
@@ -1823,6 +1831,13 @@ async function go(url, push, keepScroll) {
 function showPage(d, finalUrl, push, keepScroll) {
   const y = scrollY;
   $("main").innerHTML = d.querySelector("main").innerHTML;
+  const oldSubmit = $(".look-submit");
+  const nextSubmit = d.querySelector(".look-submit");
+  if (oldSubmit) oldSubmit.remove();
+  if (nextSubmit) {
+    const footer = $("footer.site-foot");
+    if (footer) footer.before(nextSubmit.cloneNode(true));
+  }
   document.title = d.title; document.body.dataset.view = d.body.dataset.view;
   setBadge(cartCount());                                  /* the fetched page's badge is always an empty one, so never copy it: show the real cart */
   if (push) { try { history.pushState({}, "", finalUrl); } catch (e) {} }
@@ -1830,6 +1845,15 @@ function showPage(d, finalUrl, push, keepScroll) {
   { const lb = $(".lb.on"); if (lb) { lb.classList.remove("on"); document.documentElement.style.overflow = ""; } }
   scrollTo(0, keepScroll ? y : 0);
   try { initPage(); window.dispatchEvent(new Event("studio-navigation")); } catch (e) { console.error(e); }   /* a script error on the new page must never cause a reload */
+  if (document.body.dataset.view === "lookbook") {
+    const oldSubmitScript = document.querySelector('script[data-lookbook-submit-runtime]');
+    if (oldSubmitScript) oldSubmitScript.remove();
+    const submitScript = document.createElement("script");
+    submitScript.src = "js/lookbook-submit.js?v=20261218-lookbook-cache";
+    submitScript.defer = true;
+    submitScript.dataset.lookbookSubmitRuntime = "true";
+    document.body.appendChild(submitScript);
+  }
   loadStock();                                           /* refresh the stock numbers on every page change */
 }
 document.addEventListener("click", e => {
