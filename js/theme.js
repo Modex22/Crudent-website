@@ -178,6 +178,40 @@ function setMenu(open) {
   if (open) setTimeout(() => menuEl.classList.remove("stagger"), 1100);
 }
 document.addEventListener("click", e => { const b = e.target.closest("[data-menu]"); if (b) setMenu(b.dataset.menu === "open"); });
+if (menuEl && scrimEl) {
+  let start = null, dx = 0, lock = null;
+  const resetSwipe = () => {
+    start = null; dx = 0; lock = null;
+    menuEl.style.transition = ""; menuEl.style.transform = "";
+    scrimEl.style.transition = ""; scrimEl.style.opacity = "";
+  };
+  menuEl.addEventListener("touchstart", e => {
+    if (e.touches.length !== 1 || !menuEl.classList.contains("on")) { resetSwipe(); return; }
+    const t = e.touches[0];
+    start = { x: t.clientX, y: t.clientY, time: Date.now() }; dx = 0; lock = null;
+  }, { passive: true });
+  menuEl.addEventListener("touchmove", e => {
+    if (!start || lock === "y") return;
+    if (e.touches.length !== 1) { resetSwipe(); return; }
+    const t = e.touches[0], mx = t.clientX - start.x, my = t.clientY - start.y;
+    if (lock === null) {
+      if (Math.abs(mx) < 9 && Math.abs(my) < 9) return;
+      lock = mx < 0 && Math.abs(mx) > Math.abs(my) * 1.2 ? "x" : "y";
+    }
+    if (lock !== "x") return;
+    if (e.cancelable) e.preventDefault();
+    dx = Math.max(0, -mx);
+    menuEl.style.transition = "none"; menuEl.style.transform = "translate3d(" + -dx + "px,0,0)";
+    scrimEl.style.transition = "none"; scrimEl.style.opacity = String(1 - Math.min(1, dx / (menuEl.offsetWidth || 1)));
+  }, { passive: false });
+  menuEl.addEventListener("touchend", () => {
+    if (!start) return;
+    const close = lock === "x" && (dx > menuEl.offsetWidth * .3 || (dx > 40 && dx / Math.max(1, Date.now() - start.time) > .5));
+    resetSwipe();
+    if (close) setMenu(false);
+  });
+  menuEl.addEventListener("touchcancel", resetSwipe);
+}
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-back]"); if (!b) return;
   if (menuEl?.classList.contains("on")) { setMenu(false); return; }
