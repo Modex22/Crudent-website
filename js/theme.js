@@ -71,6 +71,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 /* ============ music ============ */
 const bgm = $("#bgm"), musicBtn = $("#music"), musicDock = $("#musicDock");
+if (bgm && musicBtn && musicDock) {
 const MUSIC_VOLUME = 0.55;
 /* The storefront requests playback on every page load. Browsers that block
    unmuted autoplay are handled by the first user gesture below. */
@@ -159,6 +160,7 @@ try {
   bgm.addEventListener("timeupdate", () => { if (Date.now() - last > 1000) { last = Date.now(); save(); } });
   addEventListener("pagehide", save);
 } catch (e) {}
+}
 
 /* ---- slide-out menu ---- */
 const menuEl = $("#menu"), scrimEl = $("#scrim");
