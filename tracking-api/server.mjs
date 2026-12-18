@@ -356,7 +356,7 @@ async function start() {
   app.use('/admin/ace',express.static(path.join(__dirname,'node_modules/ace-builds/src-min-noconflict')));
   app.get('/admin/sw.js',(_req,res)=>res.sendFile(path.join(__dirname,'public/studio/sw.js')));
 
-  app.get('/api/config', async (_req,res)=>{const {shipping,serviceFee,maintenance}=await storeSettings(pool,defaults);res.json({currency:PAYSTACK_CURRENCY,shipping,serviceFee,maintenance});});
+  app.get('/api/config', async (_req,res)=>{const {shipping,serviceFee,maintenance}=await storeSettings(pool,defaults);res.set('Cache-Control','no-store').json({currency:PAYSTACK_CURRENCY,shipping,serviceFee,maintenance});});
 
   app.post('/api/checkout', (req, res, next) => rateLimit(req, res, next, 'checkout', 20, 60), async (req, res, next) => {
     try {

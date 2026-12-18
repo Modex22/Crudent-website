@@ -1401,7 +1401,7 @@ async function apiJson(url, opt) {
 }
 async function loadRates() {
   if (coRates) return coRates;
-  const r = await apiJson("/api/config"); if (!r.ok || !r.j.shipping) throw 0;
+  const r = await apiJson("/api/config", { cache: "no-store" }); if (!r.ok || !r.j.shipping) throw 0;
   coRates = {}; r.j.shipping.forEach(x => { coRates[x.key] = x; }); if (typeof r.j.serviceFee === "number") SVC = r.j.serviceFee;
   return coRates;
 }
