@@ -47,9 +47,13 @@ function shippingKoboEnv(name, fallback) {
 const SHIPPING_RATES = [
   { key: 'mainland', label: 'Lagos mainland', kobo: shippingKoboEnv('SHIPPING_MAINLAND_KOBO', 350000) },
   { key: 'island', label: 'Lagos Island', kobo: shippingKoboEnv('SHIPPING_ISLAND_KOBO', 350000) },
+  { key: 'abuja', label: 'Abuja', kobo: shippingKoboEnv('SHIPPING_ABUJA_KOBO', 680000) },
+  { key: 'ph', label: 'Port Harcourt', kobo: shippingKoboEnv('SHIPPING_PH_KOBO', 680000) },
   { key: 'outside', label: 'Outside Lagos', kobo: shippingKoboEnv('SHIPPING_OUTSIDE_KOBO', 680000) },
   { key: 'usa', label: 'USA', kobo: shippingKoboEnv('SHIPPING_USA_KOBO', 4750000) },
-  { key: 'canada', label: 'Canada', kobo: shippingKoboEnv('SHIPPING_CANADA_KOBO', 4950000) }
+  { key: 'canada', label: 'Canada', kobo: shippingKoboEnv('SHIPPING_CANADA_KOBO', 4950000) },
+  { key: 'canada_sk', label: 'Canada (Saskatchewan)', kobo: shippingKoboEnv('SHIPPING_CANADA_SK_KOBO', 4950000) },
+  { key: 'intl', label: 'International delivery', kobo: shippingKoboEnv('SHIPPING_INTL_KOBO', 4950000) }
 ];
 
 const defaults = { shipping:SHIPPING_RATES, serviceFee:koboEnv('SERVICE_FEE_KOBO'), channels:['card','bank_transfer'], maintenance:false, emailFooter:'' };
@@ -368,8 +372,7 @@ async function start() {
       const state = text(customer.state, 100);
       if (!validEmail(email)) throw httpError(400, 'Enter a valid email address.');
       if (!name || !country) throw httpError(400, 'Enter your name and country.');
-      if (!['Nigeria', 'United States', 'Canada'].includes(country)) throw httpError(400, 'We currently deliver to Nigeria, the USA, and Canada only.');
-      if (!state) throw httpError(400, country === 'Canada' ? 'Choose your province.' : 'Choose your state.');
+      if (['Nigeria', 'United States', 'Canada'].includes(country) && !state) throw httpError(400, country === 'Canada' ? 'Choose your province.' : 'Choose your state.');
       const { lines, subtotal } = await catalogCart(req.body?.items);
       const allowedShipping = checkoutShippingKeys(country, state);
       const shippingKey = text(req.body?.shipping, 40);
