@@ -67,7 +67,7 @@ function editable(product) {
     images: product.images,
     soldOut: product.soldOut === true,
     variants: product.variants.map(variant => ({
-      id: variant.id, size: variant.o[0], colorway: variant.o[1] || '', priceNaira: variant.p / 100,
+      id: variant.id, size: variant.o[0], colorway: variant.o[1] || '', ...(variant.colorHex ? { colorHex: variant.colorHex } : {}), priceNaira: variant.p / 100,
       originalPriceNaira: variant.w == null ? null : variant.w / 100,
       stock: variant.s ?? null, available: variant.en !== false
     }))
@@ -99,7 +99,7 @@ function apiProduct(product, knownIds) {
     title: product.title, text: product.text, images: product.images, soldOut: product.soldOut,
     variants: product.variants.map(variant => ({
       id: knownIds.has(variant.id) ? variant.id : '',
-      o: [variant.size, variant.colorway || ''], p: Math.round(variant.priceNaira * 100),
+      o: [variant.size, variant.colorway || ''], ...(variant.colorHex ? { colorHex: variant.colorHex } : {}), p: Math.round(variant.priceNaira * 100),
       w: variant.originalPriceNaira === null ? null : Math.round(variant.originalPriceNaira * 100),
       s: variant.stock, en: variant.available
     }))

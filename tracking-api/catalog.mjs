@@ -43,12 +43,21 @@ export function productDraft(input, handle, previous, published) {
   const soldOut = input.soldOut === undefined ? previous?.soldOut === true : input.soldOut === true;
   const sizes = new Set();
   const ids = new Set();
+  const colorHexes = new Map();
   const variants = input.variants.map(variant => {
     const size = string(variant?.o?.[0], 30).toLowerCase();
     const color = string(variant?.o?.[1], 40);
     const combination = JSON.stringify([size, color.toLowerCase()]);
     if (!size || (hasColors && !color) || sizes.has(combination)) throw invalid('Give every variant a unique size and colorway. Fill every colorway when using colors.');
     sizes.add(combination);
+    const colorKey = color.toLowerCase();
+    let colorHex = variant.colorHex;
+    if (colorHex != null && colorHex !== '') {
+      if (typeof colorHex !== 'string' || !/^#[\da-f]{6}$/i.test(colorHex) || !color) throw invalid('Choose a valid color for each named colorway.');
+      colorHex = colorHex.toLowerCase();
+      if (colorHexes.has(colorKey) && colorHexes.get(colorKey) !== colorHex) throw invalid('Use the same color picker value for each colorway.');
+      colorHexes.set(colorKey, colorHex);
+    }
     const { p, w, s } = variant;
     const validPrice = Number.isSafeInteger(p) && p > 0 && p <= MAX_PRICE_KOBO;
     if (!validPrice) throw invalid('Enter a selling price greater than zero for every size.');
@@ -62,7 +71,11 @@ export function productDraft(input, handle, previous, published) {
     const id = variant.id || (handle + '--' + randomUUID());
     ids.add(id);
     const en = variant.en !== false;
-    return { id, o: hasColors ? [size, color] : [size], p, ...(w === null ? {} : { w }), s, en, a: !soldOut && en && (s === null || s > 0) };
+    return { id, o: hasColors ? [size, color] : [size], p, ...(w === null ? {} : { w }), s, en, a: !soldOut && en && (s === null || s > 0), ...(colorHex ? { colorHex } : {}) };
+  });
+  variants.forEach(variant => {
+    const hex = colorHexes.get(variant.o[1]?.toLowerCase());
+    if (hex) variant.colorHex = hex;
   });
 
   const enabled = variants.filter(variant => variant.en);

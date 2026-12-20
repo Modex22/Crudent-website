@@ -37,8 +37,22 @@ html, body, body * { font-family: 'Anton', sans-serif !important; }
 .product-variants { display: grid; gap: 10px; margin-block: 14px; }
 .product-variant { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px; padding: 10px; border: 1px solid var(--line); }
 .product-variant input[type="checkbox"] { width: 28px; height: 44px; margin: 0; accent-color: var(--red); }
+.product-sizes { display: grid; gap: 8px; margin: 14px 0; }
+.product-size { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.product-size label { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.product-size .button { min-height: 46px; }
+.product-color-group { display: grid; gap: 8px; }
+.product-colorway { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.product-colorway label { display: grid; gap: 6px; min-width: 0; font-size: 12px; }
+.product-colorway label:first-child { position: relative; align-self: end; color: transparent; font-size: 0; }
+.product-colorway input[type="color"] { width: 46px; min-width: 46px; height: 46px; min-height: 46px; padding: 5px; cursor: pointer; }
+.product-colorway input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+.product-colorway input[type="color"]::-webkit-color-swatch { border: 0; }
+.product-colorway input[type="color"]::-moz-color-swatch { border: 0; }
+.product-colorway .button { min-height: 46px; padding-inline: 10px; }
+.product-variant-size { align-self: center; min-width: 0; overflow-wrap: anywhere; }
 .product-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .product-actions .message { flex-basis: 100%; }
 @media (min-width: 1100px) {
-  .product-variant { grid-template-columns: 1fr 1.2fr 1.2fr .8fr auto auto; }
+  .product-variant { grid-template-columns: minmax(60px, .6fr) minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, .8fr) auto; }
 }

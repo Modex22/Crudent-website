@@ -21,6 +21,19 @@ test('size-only products stay compatible; colorways can share a size', () => {
   assert.throws(()=>productDraft(input([variant('m','Black'),variant('l')]),'tee'),/Fill every colorway/);
 });
 
+test('custom color picker values persist for named colorways and must agree across sizes', () => {
+  const colors = productDraft(input([
+    {...variant('m','Midnight'),colorHex:'#123ABC'},
+    {...variant('l','Midnight'),colorHex:'#123abc'},
+    variant('m','Red')
+  ]),'tee');
+  assert.deepEqual(colors.variants.map(v=>v.colorHex),['#123abc','#123abc',undefined]);
+  assert.throws(()=>productDraft(input([{...variant('m','Midnight'),colorHex:'bad'}]),'tee'),/valid color/);
+  assert.throws(()=>productDraft(input([{...variant('m','Midnight'),colorHex:'#123456'},{...variant('l','Midnight'),colorHex:'#654321'}]),'tee'),/same color picker/);
+  const inherited = productDraft(input([variant('m','Midnight'),{...variant('l','Midnight'),colorHex:'#123abc'}]),'tee');
+  assert.deepEqual(inherited.variants.map(v=>v.colorHex),['#123abc','#123abc']);
+});
+
 test('sold-out toggle preserves stock and IDs, and reopening respects individual availability', () => {
   const original=productDraft(input([variant('m','Black'),{...variant('l','Black'),s:0},{...variant('xl','Black'),en:false}]),'tee');
   const edit=p=>({...p,variants:p.variants.map(v=>({...v,w:v.w??null}))});

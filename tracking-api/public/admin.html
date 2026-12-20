@@ -111,9 +111,11 @@
               <fieldset class="product-block wide">
                 <legend>Sizes, colorways and prices</legend>
                 <p class="hint muted">Enter prices in naira. Leave original price blank for a regular price and stock blank for untracked stock.</p>
+                <div id="productSizes" class="product-sizes"></div>
+                <button class="button" id="addProductSize" type="button">+ Add size</button>
                 <div id="productVariants" class="product-variants"></div>
-                <p class="hint">Add a row for each size and colorway, such as M / Black and M / Red. Leave all colorways blank for a size-only product. Set stock to 0 to sell out one variant.</p>
-                <button class="button" id="addProductSize" type="button">+ Add size / colorway</button>
+                <p class="hint">Add a colorway to use a color picker and name it. Every colorway gets the same sizes; each size can have its own price and stock. Leave colorways blank for a size-only product. Set stock to 0 to sell out one variant.</p>
+                <button class="button" id="addProductColor" type="button">+ Add colorway</button>
               </fieldset>
               <div class="product-actions wide">
                 <button class="button" name="action" value="draft" type="submit">Save draft</button>
