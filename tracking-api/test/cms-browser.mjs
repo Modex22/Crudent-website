@@ -10,14 +10,17 @@ import {PGlite} from '@electric-sql/pglite';
 import {chromium} from 'playwright';
 import {mountCatalog} from '../catalog.mjs';
 import {mountStudio} from '../studio.mjs';
+import {adminSessions} from '../admin-sessions.mjs';
 
 const db=new PGlite(),app=express();
 const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
 await db.exec(await readFile(new URL('../schema.sql',import.meta.url),'utf8'));
 await db.exec(await readFile(new URL('../catalog.sql',import.meta.url),'utf8'));
 app.use(express.json());
-const auth=(req,res,next)=>req.get('Authorization')==='Bearer browser-test'?next():res.status(401).json({error:'Sign in required'});
-app.post('/api/admin/login',(_req,res)=>res.json({token:'browser-test'}));
+const sessions=adminSessions(db,{email:'owner@example.test',passwordHash:'test',secret:'test'});
+const auth=async(req,res,next)=>(req.get('Authorization')==='Bearer browser-test'||await sessions.authenticate(req))?next():res.status(401).json({error:'Sign in required'});
+app.post('/api/admin/login',async(req,res)=>{await sessions.issue(req,res);res.json({email:'owner@example.test'});});
+app.post('/api/admin/logout',auth,async(req,res)=>{await sessions.revoke(req,res);res.json({ok:true});});
 app.get('/api/admin/me',auth,(_req,res)=>res.json({email:'owner@example.test'}));
 app.get('/api/admin/tracking',auth,(_req,res)=>res.json({records:[]}));
 app.get('/api/admin/lookbook',auth,(_req,res)=>res.json({submissions:[]}));
@@ -47,6 +50,13 @@ try {
   await page.goto(base+'/admin/tracking');
   await page.locator('#loginEmail').fill('owner@example.test');await page.locator('#loginPassword').fill('test-password-only');
   await page.locator('#loginForm button').click();await page.locator('#studioBody .metrics').waitFor();
+  const state=await page.context().storageState();
+  const remembered=state.cookies.find(cookie=>cookie.name==='crudent_admin_session');
+  assert.ok(remembered.httpOnly && remembered.expires>Date.now()/1000+29*86400);
+  assert.equal(remembered.sameSite,'Strict');
+  const reopenedContext=await browser.newContext({storageState:state});
+  const reopened=await reopenedContext.newPage();await reopened.goto(base+'/admin/tracking');
+  await reopened.locator('#studioBody .metrics').waitFor();await reopenedContext.close();
   await page.evaluate(()=>document.fonts.ready);
   assert.ok(await page.evaluate(()=>document.fonts.check('16px Anton')));
   for(const width of [375,390,768,1440]){
@@ -78,6 +88,8 @@ try {
   published=(await (await request('/api/catalog/products')).json()).products[0];
   assert.equal(published.available,true);assert.deepEqual(published.options,['Size','Colorway']);
   await page.getByRole('button',{name:'Sign out',exact:true}).click();assert.equal(await page.locator('#loginPanel').isVisible(),true);
+  await page.reload();await page.locator('#loginMessage').filter({hasText:'Sign in required'}).waitFor();
+  assert.equal(await page.locator('#adminApp').isVisible(),false);
   const shop=await browser.newPage({viewport:{width:390,height:844}});
   // Keep this test entirely local; never contact the production API or send payments.
   await shop.route('**/*',async route=>{

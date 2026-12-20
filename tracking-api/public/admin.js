@@ -8,7 +8,7 @@
   const api = async (path, options = {}) => {
     const headers = { 'Content-Type':'application/json', ...(options.headers || {}) };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await fetch(path, { ...options, headers, cache:'no-store' });
+    const response = await fetch(path, { ...options, headers, credentials:'same-origin', cache:'no-store' });
     const data = await response.json().catch(() => ({}));
     if (response.status === 401 && path !== '/api/admin/login') signOut();
     if (!response.ok) throw new Error(data.error || 'Request failed. Try again.');
@@ -48,11 +48,11 @@
   }
   $('#loginForm').addEventListener('submit',async e=>{
     e.preventDefault();const msg=$('#loginMessage');message(msg,'Signing in…');
-    try {const data=await api('/api/admin/login',{method:'POST',body:JSON.stringify({email:$('#loginEmail').value,password:$('#loginPassword').value})});token=data.token;sessionStorage.setItem(tokenKey,token);$('#loginPassword').value='';await showApp();}
+    try {await api('/api/admin/login',{method:'POST',body:JSON.stringify({email:$('#loginEmail').value,password:$('#loginPassword').value,remember:true})});token='';sessionStorage.removeItem(tokenKey);$('#loginPassword').value='';await showApp();}
     catch(error){message(msg,error.message,'error');}
   });
-  async function showApp(){try{await api('/api/admin/me');loginPanel.hidden=true;app.hidden=false;fillOptions($('#statusSelect'),statuses,statuses[0]);fillOptions($('#providerSelect'),providers,providers[0]);await Promise.all([loadRecords(),studio?.home()]);}catch{signOut();}}
-  $('#logoutButton').addEventListener('click',signOut);
+  async function showApp(){try{const me=await api('/api/admin/me');const missing=me.missingEmailSettings||[];$('#emailSetupMessage').hidden=!missing.length;$('#emailSetupMessage').textContent=missing.length?'Email setup needed: add '+missing.join(', ')+' in Railway → Tracking API → Variables, redeploy, then retry the failed email.':'';loginPanel.hidden=true;app.hidden=false;fillOptions($('#statusSelect'),statuses,statuses[0]);fillOptions($('#providerSelect'),providers,providers[0]);await Promise.all([loadRecords(),studio?.home()]);}catch(error){message($('#loginMessage'),error.message,'error');}}
+  $('#logoutButton').addEventListener('click',async()=>{try{await api('/api/admin/logout',{method:'POST',body:'{}'});signOut();}catch(error){alert('Could not sign out: '+error.message);}});
   $('#newButton').addEventListener('click',()=>{selectedId=null;$('#emptyState').hidden=true;$('#recordPanel').hidden=true;$('#createPanel').hidden=false;$('#createMessage').textContent='';$('#createForm').reset();$('#createForm').elements.notify.checked=true;});
   document.querySelectorAll('[data-close-create]').forEach(b=>b.addEventListener('click',()=>{$('#createPanel').hidden=true;$('#emptyState').hidden=false;}));
   $('#searchInput').addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>loadRecords($('#searchInput').value.trim()),220);});
@@ -69,5 +69,5 @@
     try{await api(`/api/admin/tracking/${encodeURIComponent(selectedId)}`,{method:'PATCH',body:JSON.stringify(d)});message(msg,'Tracking details updated.','success');await selectRecord(selectedId);}
     catch(error){message(msg,error.message,'error');}
   });
-  if(token)showApp();
+  showApp();
 })();

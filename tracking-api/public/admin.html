@@ -11,6 +11,7 @@
       <a class="wordmark" href="/admin/tracking">CRUDENT<span>.</span></a>
       <p class="eyebrow">PRIVATE ADMIN</p><h1 id="loginTitle">CRUDENT STUDIO</h1>
       <p class="muted">Sign in to manage products and order tracking.</p>
+      <p class="hint">Stay signed in on this browser for 30 days, or until you sign out.</p>
       <form id="loginForm">
         <label>Email<input id="loginEmail" type="email" autocomplete="username" required></label>
         <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
@@ -32,6 +33,7 @@
       <button class="button" data-studio="Orders">Orders</button><button class="button" data-studio="Editor">Editor</button><button class="button" data-studio="Code">Code &amp; sync</button><button class="button" data-studio="Media">Media</button><button class="button" data-studio="Settings">Settings</button></nav>
       <section id="studioWorkspace" hidden><div class="toolbar"><h1 id="studioTitle"></h1></div><div id="studioBody"></div><p id="studioMessage" role="status"></p></section>
       <div id="trackingWorkspace">
+      <p class="callout" id="emailSetupMessage" role="status" hidden></p>
       <div class="toolbar"><div><h1>Delivery control</h1><p class="muted">Manage shipment records and customer updates.</p></div><button class="button primary" id="newButton" type="button">+ New tracking</button></div>
       <div class="layout">
         <aside class="orders-panel" aria-label="Tracking records">

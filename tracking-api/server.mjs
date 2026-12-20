@@ -11,6 +11,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mountCatalog, setupCatalog } from './catalog.mjs';
+import {adminSessions,missingEmailSettings} from './admin-sessions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -29,6 +30,7 @@ const RESEND = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KE
 const APP_URL = (process.env.APP_URL || '').replace(/\/$/, '');
 const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const SESSION_SECRET = process.env.SESSION_SECRET || '';
+const sessions=adminSessions(pool,{email:ADMIN_EMAIL,passwordHash:process.env.ADMIN_PASSWORD_HASH,secret:SESSION_SECRET});
 const ORDER_SYNC_SECRET = process.env.ORDER_SYNC_SECRET || '';
 const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY || '';
 const PAYSTACK_CALLBACK_URL = process.env.PAYSTACK_CALLBACK_URL || (APP_URL ? `${APP_URL}/checkout.html` : '');
@@ -84,7 +86,14 @@ function lookbookView(row) {
     status: row.status, createdAt: row.created_at, reviewedAt: row.reviewed_at, reviewedBy: row.reviewed_by
   };
 }
-function publicAdmin(req, res, next) {
+async function publicAdmin(req, res, next) {
+  if (!req.get('authorization')) {
+    try {
+      const email=await sessions.authenticate(req);
+      if(!email)return res.status(401).json({error:'Please sign in again.'});
+      req.admin=email;return next();
+    } catch(error) {return next(error);}
+  }
   try {
     const token = (req.get('authorization') || '').replace(/^Bearer\s+/i, '');
     const [payload, signature] = token.split('.');
@@ -233,9 +242,11 @@ async function emailCustomer(record, event, notificationId) {
   const attemptNumber = previous.rows[0]?.attempts || 1;
   const attempt = await pool.query('INSERT INTO notification_attempts(notification_id,attempt_number) VALUES($1,$2) RETURNING id', [notificationId, attemptNumber]);
   const attemptId = attempt.rows[0].id;
-  if (!RESEND || !process.env.RESEND_FROM_EMAIL || !APP_URL) {
-    await pool.query("UPDATE notification_history SET status='failed',error=$2,updated_at=now() WHERE id=$1", [notificationId, 'Email is not configured (Resend key, sender, or APP_URL is missing).']);
-    await pool.query("UPDATE notification_attempts SET status='failed',error=$2,updated_at=now() WHERE id=$1", [attemptId, 'Email is not configured (Resend key, sender, or APP_URL is missing).']);
+  const missing=missingEmailSettings();
+  if (missing.length) {
+    const error='Email is not configured. Add '+missing.join(', ')+' in Railway → Tracking API → Variables, redeploy, then retry this email.';
+    await pool.query("UPDATE notification_history SET status='failed',error=$2,updated_at=now() WHERE id=$1", [notificationId, error]);
+    await pool.query("UPDATE notification_attempts SET status='failed',error=$2,updated_at=now() WHERE id=$1", [attemptId, error]);
     return { ok: false };
   }
   const subject = event === 'Tracking number generated' ? `Your CRUDENT order ${record.order_reference} is on its way to tracking` : `CRUDENT delivery update: ${record.status}`;
@@ -455,10 +466,17 @@ async function start() {
       const password = typeof req.body?.password === 'string' ? req.body.password : '';
       const match = email === ADMIN_EMAIL && await checkPassword(password, process.env.ADMIN_PASSWORD_HASH);
       if (!match) return res.status(401).json({ error: 'Email or password was not accepted.' });
+      if(req.body?.remember === true){
+        await sessions.issue(req,res);
+        return res.json({email,expiresIn:30*24*60*60});
+      }
       res.json({ token: makeToken(email), expiresIn: 28800, email });
     } catch (e) { next(e); }
   });
-  app.get('/api/admin/me', publicAdmin, (req, res) => res.json({ email: req.admin }));
+  app.get('/api/admin/me', publicAdmin, (req, res) => res.json({ email: req.admin,missingEmailSettings:missingEmailSettings() }));
+  app.post('/api/admin/logout', publicAdmin, async(req,res)=>{
+    await sessions.revoke(req,res);res.json({ok:true});
+  });
 
   app.get('/api/admin/lookbook', publicAdmin, async (req, res, next) => {
     try {

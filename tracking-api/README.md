@@ -58,6 +58,12 @@ await fetch(`${process.env.TRACKING_SERVICE_URL}/api/internal/orders/sync`, {
 });
 ```
 
+## Remembered login and failed email setup
+
+Browser sign-in now remembers this browser for 30 days using an HttpOnly, SameSite=Strict cookie (Secure on HTTPS). Sessions persist in PostgreSQL across deploys. Sign out revokes the session. Changing the admin email, password hash or SESSION_SECRET invalidates remembered sessions. The session table is created automatically at startup. After deploying this change, sign in once to enable remembered login. CLI product-sync logins still use eight-hour bearer tokens.
+
+If email history reports missing configuration, open Railway → **Tracking API** → **Variables** and set `RESEND_API_KEY`, `RESEND_FROM_EMAIL` (for example `CRUDENT <orders@your-verified-domain.com>`), and `APP_URL` (the public storefront origin, without `/index.html`). Verify the sending domain in Resend first. Redeploy the Tracking API, then use **Retry email** on the failed notification. The admin tracking screen and future failures identify missing variable names without exposing their values. Configured values alone do not prove domain verification or delivery; inspect the retry result.
+
 ## Security and records
 
 - Admin authentication uses an eight-hour signed bearer session and a scrypt password hash. Login and customer lookup attempt limits are stored in PostgreSQL so they also apply across service restarts.
