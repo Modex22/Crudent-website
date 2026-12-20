@@ -316,7 +316,7 @@ async function start() {
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
     const serviceOrigin=(process.env.SERVICE_ORIGIN||'').replace(/\/$/,'') || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
     const publicCatalogRead = req.method === 'GET' && (req.path === '/api/catalog/products' || req.path === '/api/lookbook' || req.path === '/api/config' || req.path === '/api/verify' || /^\/api\/catalog\/images\/[\da-f-]+$/i.test(req.path));
-    if (publicCatalogRead) {
+    if (publicCatalogRead || (req.method === 'GET' && req.path === '/api/storefront')) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (origin && (allowed.includes(origin) || origin === APP_URL || origin === serviceOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);

@@ -1,6 +1,7 @@
 import express from 'express';
 import {randomUUID,createHash} from 'node:crypto';
 import {gitState} from './studio-git.mjs';
+import {mountVisual} from './visual.mjs';
 import {mountAnalytics} from './analytics.mjs';
 const invalid=message=>Object.assign(new Error(message),{status:400});
 export async function storeSettings(pool,defaults){
@@ -21,6 +22,7 @@ export async function storeSettings(pool,defaults){
   };
 }
 export function mountStudio(app,pool,auth,defaults,origin,limit){
+  mountVisual(app,pool,auth,origin);
   mountAnalytics(app,pool,auth);
   const root='/api/admin/studio';
   app.get(root+'/overview',auth,async(req,res)=>{

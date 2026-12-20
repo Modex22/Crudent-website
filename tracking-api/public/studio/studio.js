@@ -1,12 +1,12 @@
 window.createStudio = function(api) {
   const $=id=>document.getElementById(id), body=$('studioBody'), nav=document.querySelector('.admin-nav');
   const root='/api/admin/studio', say=s=>$('studioMessage').textContent=s;
-  let generation=0,dirty=false,editor=null,origin='',previewHandler=null;
+  let generation=0,dirty=false,editor=null,origin='',visualEditor=null;
   function el(tag,text,parent=body){const e=document.createElement(tag);if(text!=null)e.textContent=text;parent.append(e);return e;}
   function action(label,fn,parent=body){const b=el('button',label,parent);b.className='button';b.type='button';b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){say(e.message);}finally{b.disabled=false;}};return b;}
   function field(label,value,parent=body,type='text'){const l=el('label',label,parent),i=el('input',null,l);i.type=type;i.value=value??'';return i;}
   function select(label,options,parent=body){const l=el('label',label,parent),s=el('select',null,l);for(const v of options)s.add(new Option(v,v));return s;}
-  function reset(){generation++;dirty=false;editor?.destroy();editor=null;if(previewHandler)removeEventListener('message',previewHandler);previewHandler=null;body.replaceChildren();say('');}
+  function reset(){generation++;dirty=false;editor?.destroy();editor=null;visualEditor?.destroy();visualEditor=null;body.replaceChildren();say('');}
   function date(d){return new Date(d).toLocaleString();}
   function money(n){return new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN'}).format(Number(n)/100);}
   async function home(n){
@@ -113,14 +113,14 @@ window.createStudio = function(api) {
       document.head.append(script);
     });
   }
-  async function workspace(n,visual){
+  async function workspace(n){
     const repo=await api(root+'/repo');if(n!==generation)return;
-    if(!visual)await loadAce();
-    else if(!origin)origin=(await api(root+'/overview')).origin;
+    await loadAce();
+    if(!origin)origin=(await api(root+'/overview')).origin;
     if(n!==generation)return;
-    let head=repo.head,path=visual?'content/site.json':repo.files[0],base='',source='',creating=false,previousPath='',loadSeq=0;
+    let head=repo.head,path=repo.files[0],base='',source='',creating=false,previousPath='',loadSeq=0;
     const controls=el('div');controls.className='actions';
-    const file=visual?null:select('Repository file',repo.files,controls);
+    const file=select('Repository file',repo.files,controls);
     const history=select('Revision',[head,...repo.commits.map(c=>c.sha).filter(s=>s!==head)],controls);
     const panel=el('div'),review=el('details'),diff=el('pre',null,review);review.prepend(Object.assign(document.createElement('summary'),{textContent:'Compare with published source'}));
     const key=()=> 'studio-draft:'+repo.repo+':'+repo.branch+':'+path;
@@ -128,7 +128,6 @@ window.createStudio = function(api) {
     review.ontoggle=()=>{if(review.open){const a=base.split('\n'),b=source.split('\n');let i=0,j=0;while(i<a.length&&i<b.length&&a[i]===b[i])i++;while(j<a.length-i&&j<b.length-i&&a[a.length-1-j]===b[b.length-1-j])j++;diff.textContent=[...a.slice(i,a.length-j).map(l=>'- '+l),...b.slice(i,b.length-j).map(l=>'+ '+l)].join('\n')||'No changes';}};
     async function show(value){
       editor?.destroy();editor=null;panel.replaceChildren();
-      if(visual){drawVisual(panel,JSON.parse(value),change,origin);return;}
       const host=el('div',null,panel);host.className='code-host';
       editor=ace.edit(host);editor.session.setUseWorker(false);editor.setOptions({fontSize:15,wrap:true,showPrintMargin:false});
       editor.session.setMode('ace/mode/'+({html:'html',css:'css',js:'javascript',json:'json'}[path.split('.').pop()]));
@@ -142,8 +141,8 @@ window.createStudio = function(api) {
     action('Save draft on this device',()=>{localStorage.setItem(key(),JSON.stringify({head,source,base,previousPath,creating}));dirty=false;say('Draft saved on this device.');},controls);
     action('Open saved draft',async()=>{const saved=JSON.parse(localStorage.getItem(key())||'null');if(!saved)return say('No saved draft for this file.');if(saved.head!==head)return say('The branch has changed. Open your saved text using Export draft and merge it with the latest file.');creating=saved.creating;previousPath=saved.previousPath;change(saved.source);await show(source);},controls);
     action('Export draft',()=>{const saved=JSON.parse(localStorage.getItem(key())||'null');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([saved?.source??source]));a.download=path.split('/').pop();a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);},controls);
-    action('Pull latest',()=>{if(!dirty||confirm('Discard unsaved edits and pull latest?'))open(visual?'Editor':'Code');},controls);
-    if(!visual){
+    action('Pull latest',()=>{if(!dirty||confirm('Discard unsaved edits and pull latest?'))open('Code');},controls);
+    {
       for(const rename of [false,true])action(rename?'Rename file':'New file',async()=>{const target=prompt('New storefront file path',rename?path:'content/new.json');if(!target||repo.files.includes(target))return;if(rename&&!confirm('Rename '+path+' to '+target+' on the next commit?'))return;
         previousPath=rename?path:'';creating=!rename;path=target;file.add(new Option(path,path));file.value=path;if(!rename)base='';change(rename?source:'');await show(source);},controls);
       const query=field('Search repository text','',controls),results=el('div',null,panel.parentElement);
@@ -153,43 +152,17 @@ window.createStudio = function(api) {
       const result=await api(root+'/commit',{method:'POST',body:JSON.stringify({head,path,source,previousPath,create:creating,message})});head=result.head;base=source;creating=false;previousPath='';dirty=false;localStorage.removeItem(key());history.add(new Option(head,head),0);history.value=head;say('Committed '+head.slice(0,8)+'. Storefront updates after deployment.');},controls);
     await load(head);
   }
-  function drawVisual(panel,model,change,site){
-    if(previewHandler)removeEventListener('message',previewHandler);
-    const pages=['index.html','shop.html','lookbook.html','contact.html','track.html','product.html'];
-    const page=select('Page',pages,panel),size=select('Preview width',['Mobile','Tablet','Desktop'],panel);
-    const frame=el('iframe',null,panel);frame.title='Storefront preview';frame.sandbox='allow-scripts allow-same-origin';frame.referrerPolicy='no-referrer';
-    const controls=el('div',null,panel);controls.className='settings-grid';
-    const send=()=>frame.contentWindow.postMessage({type:'studio-draft',content:model},site);
-    const save=()=>{change(JSON.stringify(model,null,2)+'\n');send();};
-    let selected='',lastKeys='',globals=[],available={};
-    const data=()=>model.pages[page.value] ||= {};
-    function form(){
-      controls.replaceChildren();const picker=select('Editable element',Object.keys(available),controls);
-      if(!available[selected])selected=picker.value;picker.value=selected;picker.onchange=()=>{selected=picker.value;form();};
-      const attrs=available[selected]||{};
-      function assign(k,v){const group=globals.includes(selected)?model.global:(data().fields||={});(group[selected]||={})[k]=v;save();}
-      if(selected){for(const k of ['text','href','src'].filter(k=>k in attrs)){const input=field(k,attrs[k],controls);input.oninput=()=>assign(k,input.value);}
-        for(const k of ['color','backgroundColor']){const input=field(k,attrs[k]||'#000000',controls,'color');input.oninput=()=>assign(k,input.value);}
-        const font=select('Font',['Inherit','Anton','system-ui','Georgia','monospace'],controls);font.value=attrs.font||'Inherit';font.onchange=()=>assign('font',font.value);
-        const padding=field('Padding (px)',attrs.padding,controls,'number');padding.onchange=()=>assign('padding',Number(padding.value));
-        const hidden=select('Visibility',['Visible','Hidden'],controls);hidden.selectedIndex=Number(!!attrs.hidden);hidden.onchange=()=>assign('hidden',!!hidden.selectedIndex);
-      }
-      for(const k of ['title','description']){const input=field('SEO '+k,data()[k],controls);input.oninput=()=>{data()[k]=input.value;save();};}
-      if(page.value==='index.html')action('Swap hero and releases',()=>{data().reverse=!data().reverse;change(JSON.stringify(model,null,2)+'\n');frame.src=frame.src;},controls);
-      action('Add campaign section',()=>{const title=prompt('Section title');if(!title)return;(data().blocks||=[]).push({id:crypto.randomUUID(),title,body:prompt('Description')||'',label:prompt('Button label (optional)')||'',url:prompt('Button link')||'shop.html'});save();form();},controls);
-      for(const b of data().blocks||[]){const i=field('Campaign heading',b.title,controls);i.oninput=()=>{b.title=i.value;save();};action('Remove '+b.title,()=>{if(confirm('Remove this campaign from the draft?')){data().blocks=data().blocks.filter(x=>x.id!==b.id);save();form();}},controls);}
-    }
-    previewHandler=e=>{if(e.origin!==site||e.source!==frame.contentWindow)return;
-      if(e.data?.type==='studio-select'){selected=e.data.key;form();}
-      if(e.data?.type==='studio-fields'){available=e.data.available;globals=e.data.global;const keys=Object.keys(available).join();if(keys!==lastKeys){lastKeys=keys;form();}}};
-    addEventListener('message',previewHandler);frame.onload=send;
-    const navigate=()=>{lastKeys='';controls.replaceChildren();frame.src=new URL(page.value+'?studio=1',site).href;};
-    page.onchange=navigate;size.onchange=()=>frame.style.width=({Mobile:'390px',Tablet:'768px',Desktop:'1200px'})[size.value];size.onchange();navigate();
+  async function visual(n){
+    const design=await api(root+'/design');
+    if(n!==generation)return;
+    visualEditor=window.createVisualEditor(body,api,design,changed=>{dirty=changed;},()=>{
+      if(!dirty||confirm('Leave without saving these changes?'))open('Overview');
+    });
   }
   async function open(name){reset();const n=generation;$('studioTitle').textContent=name;
     for(const id of ['trackingWorkspace','productsWorkspace','lookbookWorkspace'])$(id).hidden=true;$('studioWorkspace').hidden=false;
     nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.studio===name)));
-    try{await ({Overview:home,Analytics:analytics,Orders:orders,Settings:settings,Media:media,Editor:n=>workspace(n,true),Code:n=>workspace(n,false)})[name](n);}catch(e){if(n===generation)say(e.message);}
+    try{await ({Overview:home,Analytics:analytics,Orders:orders,Settings:settings,Media:media,Editor:visual,Code:workspace})[name](n);}catch(e){if(n===generation)say(e.message);}
   }
   nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
     if(dirty&&!confirm('Leave this workspace and discard unsaved changes?')){e.stopImmediatePropagation();return;}

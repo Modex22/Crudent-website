@@ -1,3 +1,12 @@
+CREATE TABLE IF NOT EXISTS studio_design (
+  id integer PRIMARY KEY CHECK (id=1),
+  draft jsonb,
+  published jsonb,
+  version integer NOT NULL DEFAULT 0,
+  history jsonb NOT NULL DEFAULT '[]'
+);
+INSERT INTO studio_design(id) VALUES(1) ON CONFLICT DO NOTHING;
+
 CREATE TABLE IF NOT EXISTS admin_sessions (
   token_hash TEXT PRIMARY KEY,
   admin_email TEXT NOT NULL,
