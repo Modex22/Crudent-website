@@ -358,9 +358,10 @@ function cartMarkup() {
     h += '<div class="cd-body"><ul class="cd-lines">';
     CART.forEach((l, i) => {
       const { p, v } = VAR[l.id], max = maxFor(l.id), key = esc(l.id), tot = v.p * l.q;
+      const link = esc('product.html?' + new URLSearchParams({handle:p.handle,variant:v.id}));
       h += '<li class="cd-line" style="--i:' + i + '" data-key="' + key + '" data-max="' + max + '">' +
-        '<a class="cd-pic" href="' + p.url + '" tabindex="-1" aria-hidden="true"><img src="' + esc(p.images[0]) + '" alt="" width="96" height="96" loading="lazy"></a>' +
-        '<div class="cd-info"><div class="cd-top"><a class="cd-title" href="' + p.url + '">' + esc(p.title) + '</a><span class="cd-price">' + (v.w ? '<s class="was" data-cents="' + v.w * l.q + '">' + money(v.w * l.q) + '</s> ' : "") + '<span data-cents="' + tot + '">' + money(tot) + '</span></span></div>' +
+        '<a class="cd-pic" href="' + link + '" tabindex="-1" aria-hidden="true"><img src="' + esc(variantPhotos(p, v)[0]) + '" alt="" width="96" height="96" loading="lazy"></a>' +
+        '<div class="cd-info"><div class="cd-top"><a class="cd-title" href="' + link + '">' + esc(p.title) + '</a><span class="cd-price">' + (v.w ? '<s class="was" data-cents="' + v.w * l.q + '">' + money(v.w * l.q) + '</s> ' : "") + '<span data-cents="' + tot + '">' + money(tot) + '</span></span></div>' +
         (p.options.length ? '<span class="opt-chips">' + p.options.map((o, k) => '<span class="opt-chip"><i>' + esc(optText(o, "name")) + '</i>' + esc(optText(v.o[k], "value")) + '</span>').join("") + '</span>' : "") + (p.made ? '<span class="made-note">' + esc(madeNote(p)) + '</span>' : "") +
         '<div class="cd-ctl"><div class="cd-qty" role="group" aria-label="Quantity for ' + esc(p.title) + '">' +
         '<button type="button" data-cart="dec" data-k="dec:' + key + '" aria-label="Decrease quantity"' + (l.q <= 1 ? ' aria-disabled="true"' : "") + '>&minus;</button>' +
@@ -496,11 +497,53 @@ if (cartEl) {
 }
 
 /* ---- currency dropdown (display only; checkout is charged in the store currency) ---- */
-const RATES = { NGN: 1333, USD: 1, GBP: .7555, EUR: .8921, CAD: 1.4202, GHS: 12.3 };
+const RATES = { NGN: 1 };
 const SYM = { NGN: "₦", USD: "$", GBP: "£", EUR: "€", CAD: "CA$", GHS: "GH₵" };
 const shopCur = document.body.dataset.shopCur;
 let cur = shopCur; try { cur = localStorage.getItem("h8-cur") || shopCur; } catch (e) {}
-if (!RATES[cur]) cur = shopCur;
+if (!Object.hasOwn(SYM, cur)) cur = shopCur;
+const day = 86400000;
+const rateKey = 'crudent.ngn-rates.v1';
+let snapshot, updating, rateTimer, rateUnavailable = false;
+function acceptRates(data) {
+  if (!data || !Number.isFinite(data.checkedAt) || data.checkedAt > Date.now()+day ||
+      !(Date.parse(data.asOf) >= Date.now()-7*day) || Date.parse(data.asOf) > Date.now()+day ||
+      data.rates?.NGN !== 1 || !Object.keys(SYM).every(code => Number.isFinite(data.rates[code]) && data.rates[code] > 0)) return false;
+  snapshot = data;
+  for (const code of Object.keys(SYM)) RATES[code] = data.rates[code];
+  return true;
+}
+try { acceptRates(JSON.parse(localStorage.getItem(rateKey))); } catch {}
+async function refreshCurrency() {
+  clearTimeout(rateTimer);
+  if (cur === shopCur || updating) return;
+  if (snapshot && Date.parse(snapshot.asOf) < Date.now()-7*day) {
+    snapshot = null;
+    for (const code of Object.keys(SYM)) if (code !== shopCur) delete RATES[code];
+    applyCurrency();
+  }
+  const remaining = snapshot && Math.min(snapshot.checkedAt+day, Date.parse(snapshot.asOf)+7*day) - Date.now();
+  if (remaining > 0) {
+    rateTimer = setTimeout(refreshCurrency, remaining + 1000);
+    return;
+  }
+  updating = true;
+  try {
+    const {ok, j} = await apiJson('/api/rates', {signal: AbortSignal.timeout(8000)});
+    if (!ok || !acceptRates(j)) throw Error('No usable exchange rates');
+    rateUnavailable = false;
+    try { localStorage.setItem(rateKey, JSON.stringify(snapshot)); } catch {}
+  } catch {
+    rateUnavailable = true;
+  } finally {
+    updating = false;
+    applyCurrency();
+    if (cur !== shopCur) {
+      const next = snapshot && Math.min(snapshot.checkedAt+day, Date.parse(snapshot.asOf)+7*day) - Date.now();
+      rateTimer = setTimeout(refreshCurrency, next > 0 ? next+1000 : 900000);
+    }
+  }
+}
 /* an amount in store-currency cents, written in the currency the shopper picked (the store currency when no other is picked) */
 function inCur(cents) {
   if (cur === shopCur || !RATES[cur] || !RATES[shopCur]) return money(cents);
@@ -524,13 +567,18 @@ function paintPay() {
   const sub = cartTotal(), due = sub - dealFor(sub).off + SVC, ship = coCour ? coCour.kobo : (coShip && coRates && coRates[coShip] ? coRates[coShip].kobo : null);
   if (!f.dataset.busy) lbl.textContent = ship === null ? "Pay now" : "Pay " + inCur(due + ship);
   const ch = $("#coCharge"); if (!ch) return;
-  const foreign = cur !== shopCur && ship !== null; ch.hidden = !foreign;
+  const foreign = cur !== shopCur && RATES[cur] && ship !== null; ch.hidden = !foreign;
   if (foreign) ch.textContent = "Shown in " + cur + " as an estimate. You’ll be charged " + money(due + ship) + " in naira at payment.";
 }
 function setPrice(el, cents, shown) { el.dataset.cents = cents; el.dataset.orig = shown; paint(el); }
 function applyCurrency() {
   $$("[data-cents]:not(.size)").forEach(paint);
-  const n = $("#curNote"); if (n) { n.hidden = cur === shopCur; n.textContent = "Estimates only. You pay in " + shopCur + " at checkout."; }
+  const n = $("#curNote");
+  if (n) {
+    n.hidden = cur === shopCur;
+    n.textContent = snapshot ? "Estimate as of " + snapshot.asOf + ". You pay in NGN at checkout."
+      : rateUnavailable ? "Rates unavailable. Prices shown in NGN." : "Updating exchange rates…";
+  }
   if ($("#coTotal")) paintPay();
 }
 const curSel = $("#curSel"), menuCurSel = $("#menuCurSel"), curControls = [curSel, menuCurSel].filter(Boolean);
@@ -543,13 +591,10 @@ function chooseCurrency(source) {
   curControls.forEach(s => { if (s !== source) { s.value = cur; s.dispatchEvent(new Event("change", { bubbles: true })); } });
   syncingCur = false;
   applyCurrency();
+  refreshCurrency();
 }
 if (STG.currency && STG.currency.on === false) { curControls.forEach(s => { const w = s.closest(".cur-wrap"); if (w) w.remove(); }); cur = shopCur; }   /* switched off in Admin → Store settings */
-else if (curSel) fetch("/api/rates.json").then(r => r.json()).then(j => {                      /* local estimated rates (the numbers above are the fallback) */
-  const R = j && j.rates; if (!R || !(R.USD > 0)) return;
-  RATES.NGN = 1 / R.USD; ["GBP", "EUR", "CAD"].forEach(k => { if (R[k] > 0) RATES[k] = R[k] / R.USD; });
-  if (cur !== shopCur) applyCurrency();
-}).catch(() => {});
+else refreshCurrency();
 if (curControls.length) {
   if (!RATES[shopCur]) curControls.forEach(s => { const w = s.closest(".cur-wrap"); if (w) w.remove(); });
   else curControls.forEach(s => { s.value = cur; s.addEventListener("change", () => chooseCurrency(s)); });
@@ -625,10 +670,24 @@ window.addEventListener("h8:wake", () => { heroEl = null; loadHero(); });
 window.addEventListener("load", loadHero);
 window.addEventListener("resize", loadHero); // rotating a tablet switches views
 
+function variantPhotos(product, variant) {
+  const color = variant?.o?.[1]?.trim().toLowerCase();
+  const photos = color && product.colorwayImages?.[color];
+  return Array.isArray(photos) && photos.length ? photos : product.images;
+}
+function paintGallery(product, photos) {
+  const gal = $("#gal");
+  if (!gal) return;
+  gal.innerHTML = photos.map(src => '<div class="gal-s"><img src="' + esc(src) + '" alt="' + esc(product.title) + '" width="1400" draggable="false" decoding="async"></div>').join("");
+  const dots = $("#dots");
+  if (dots) dots.innerHTML = photos.map((_, i) => "<i" + (!i ? ' class="on"' : "") + "></i>").join("");
+  gal.style.touchAction = photos.length < 2 ? "pan-y pinch-zoom" : "";
+  gal.scrollTo({left:0,behavior:"instant"});
+}
 function initGallery() {
   const g = $("#gal"); if (!g) return;
-  const dots = $$("#dots i"), slides = $$(".gal-s", g);
-  const upd = () => { const i = Math.round(g.scrollLeft / (g.clientWidth || 1)); dots.forEach((d, k) => d.classList.toggle("on", k === i)); };
+  const slides = $$(".gal-s", g);
+  const upd = () => { const i = Math.round(g.scrollLeft / (g.clientWidth || 1)); $$("#dots i").forEach((d, k) => d.classList.toggle("on", k === i)); };
   g.addEventListener("scroll", upd, { passive: true }); upd();
   $$("[data-gal]").forEach(b => b.onclick = () => g.scrollBy({ left: (b.dataset.gal === "next" ? 1 : -1) * g.clientWidth, behavior: "smooth" }));
   /* keep the current photo centred if the phone is rotated or the window is resized */
@@ -653,9 +712,6 @@ function fillProductPage(form, p) {
   document.title = p.title + " | Crudent";
   const h = $(".pdp-info h1"); if (h) h.textContent = p.title;
   form.dataset.handle = p.handle;
-  const gal = $("#gal");
-  if (gal) gal.innerHTML = (p.images || []).map(src => '<div class="gal-s"><img src="' + esc(src) + '" alt="' + esc(p.title) + '" width="1400" draggable="false" decoding="async"></div>').join("");
-  const dots = $("#dots"); if (dots) dots.innerHTML = (p.images || []).map((_, i) => "<i" + (!i ? ' class="on"' : "") + "></i>").join("");
   const groups = (p.options || []).map((name, i) => {
     const vals = [...new Set(p.variants.map(v => v.o[i]).filter(Boolean))];
     return '<span class="opt-label" id="optLabel' + i + '">' + esc(name) + '</span><div class="sizes" role="radiogroup" aria-labelledby="optLabel' + i + '" data-opt="' + i + '" data-name="' + esc(name) + '">' +
@@ -674,7 +730,9 @@ function initProduct() {
   stockHook = null;
   const form = $("#addForm"); if (!form) return;
   /* H8_PRODUCTS is an array whenever the product list loaded (even an empty one); if it did not load at all we leave the page as it is */
-  const wantHandle = new URLSearchParams(location.search).get("handle") || form.dataset.handle;
+  const query = new URLSearchParams(location.search);
+  const previewHandle = window.parent !== window && query.has("studio") && PRODS[0]?.handle;
+  const wantHandle = query.get("handle") || previewHandle || form.dataset.handle;
   if (Array.isArray(window.H8_PRODUCTS) && !PRODS.some(p => p.handle === wantHandle)) { showGone(); return; }
   if (catalogBase || form.dataset.handle !== wantHandle) fillProductPage(form, PRODS.find(p => p.handle === wantHandle));
   let qty = 1;
@@ -785,8 +843,23 @@ function initProduct() {
       addToCart([{ id: curV.id, quantity: 1 }, { id: pv.id, quantity: 1 }]).then(note => { openCart(); if (note) showCartMsg(note); }).catch(() => {}).finally(() => { b.disabled = false; });
     });
   }
+  let displayedPhotos;
   const refresh = () => {
-    if (curV) { $("#variantId").value = curV.id; setPrice($("#pdpPrice"), curV.p, curV.m); try { history.replaceState(null, "", "?variant=" + curV.id); } catch (e) {} }
+    if (curV) {
+      const photos = variantPhotos(prod, curV);
+      if (photos !== displayedPhotos) {
+        paintGallery(prod, photos);
+        displayedPhotos = photos;
+      }
+      $("#variantId").value = curV.id;
+      setPrice($("#pdpPrice"), curV.p, curV.m);
+      // Preserve the Studio preview flag until the storefront bridge has loaded.
+      if (!(window.parent !== window && query.has("studio"))) {
+        query.set("handle", prod.handle);
+        query.set("variant", curV.id);
+        try { history.replaceState(null, "", "?" + query); } catch (e) {}
+      }
+    }
     paintSale(); paintOpts(); paintBuy(); mark(); showStock(); setQty(qty); paintSet();
   };
   $("#qtyDec").onclick = () => setQty(qty - 1); $("#qtyInc").onclick = () => setQty(qty + 1);
@@ -946,7 +1019,7 @@ async function loadLookCsv() {
     fig.className = "look-i" + (/^(2|wide)$/i.test(o.size || "") ? " wide" : "");
     fig.style.setProperty("--i", n); fig.style.setProperty("--ar", w > 0 && h > 0 ? (w / h).toFixed(4) : ".8");
     const im = new Image();
-    im.alt = o.alt || "Lookbook photo"; im.draggable = false; im.decoding = "async";
+    im.alt = o.alt || "Crudent gallery photo"; im.draggable = false; im.decoding = "async";
     im.loading = n < 4 ? "eager" : "lazy"; im.sizes = fig.classList.contains("wide") ? "100vw" : "50vw";
     if (w > 0 && h > 0) { im.width = w; im.height = h; }
     im.src = src;
@@ -1071,6 +1144,8 @@ function coZones(country, state) {
   return [];
 }
 function initHeroSwipe() {
+  // Studio selects slides by position. Avoid inserting swipe clones while editing.
+  if (window.parent !== window && new URLSearchParams(location.search).has("studio")) return;
   const hero = $("#hero"), preview = $("#heroPreview"), track = preview && $(".hero-track", preview);
   if (!hero || !preview || !track || hero.dataset.swipeReady) return;
   hero.dataset.swipeReady = "1";
@@ -1387,6 +1462,7 @@ function showQuickProduct(product, mode, trigger) {
     form.addEventListener("change", () => {
       const variant = selectedVariant();
       if (!variant) return;
+      $(".quick-product-summary img", dialog).src = variantPhotos(product, variant)[0];
       message.textContent = "";
       submit.disabled = !canQuickAdd(variant);
       delete price.dataset.pre;
@@ -1456,7 +1532,7 @@ function initSearchPage() {
 /* ---- checkout: the server prices the order again, then the shopper pays on Paystack (the functions in /api) ---- */
 async function apiJson(url, opt) {
   const checkoutApiBase = String(window.CRUDENT_TRACKING_API_BASE || '').replace(/\/$/, '');
-  const checkoutPath = /^\/api\/(?:config|checkout|verify|discount|courier)(?:$|[?])/i.test(url);
+  const checkoutPath = /^\/api\/(?:config|checkout|verify|discount|courier|rates)(?:$|[?])/i.test(url);
   const target = checkoutApiBase && checkoutPath ? checkoutApiBase + url : url;
   const r = await fetch(target, opt); let j = {};
   try { j = await r.json(); } catch (e) {}
@@ -1535,7 +1611,7 @@ function renderCheckout() {
   const n = cartCount();
   box.innerHTML = n ? CART.map(l => {
     const { p, v } = VAR[l.id], tot = v.p * l.q;
-    return '<div class="co-line"><img src="' + esc(p.images[0]) + '" alt="" width="76" height="76"><div><b>' + esc(p.title) + '</b><span class="opt-chips">' +
+    return '<div class="co-line"><img src="' + esc(variantPhotos(p, v)[0]) + '" alt="" width="76" height="76"><div><b>' + esc(p.title) + '</b><span class="opt-chips">' +
       p.options.map((o, k) => '<span class="opt-chip"><i>' + esc(optText(o, "name")) + '</i>' + esc(optText(v.o[k], "value")) + '</span>').join("") + '</span>' + (p.made ? '<span class="made-note">' + esc(madeNote(p)) + '</span>' : "") + '<span class="co-q">Qty ' + l.q + '</span></div>' +
       '<span class="co-p">' + (v.w ? '<s class="was" data-cents="' + v.w * l.q + '">' + money(v.w * l.q) + '</s> ' : "") + '<span data-cents="' + tot + '">' + money(tot) + '</span></span></div>';
   }).join("") : '<p class="tx">Your cart is empty.</p><a class="btn" href="shop.html">Shop all</a>';
@@ -1997,8 +2073,12 @@ async function bootCatalog() {
     if (!response.ok) throw new Error('Catalog request failed');
     const { products } = await response.json();
     if (!Array.isArray(products)) throw new Error('Catalog response is invalid');
+    const photoUrl = src => src.startsWith('/api/catalog/images/') ? new URL(src, catalogBase).href : src;
     products.forEach(product => {
-      product.images = product.images.map(src => src.startsWith('/api/catalog/images/') ? new URL(src, catalogBase).href : src);
+      product.images = product.images.map(photoUrl);
+      for (const [color, photos] of Object.entries(product.colorwayImages || {})) {
+        product.colorwayImages[color] = photos.map(photoUrl);
+      }
     });
     window.H8_PRODUCTS = products;
   } catch (error) {

@@ -21,6 +21,28 @@ function validImagePath(value) {
   return IMAGE_PATH.test(value) || /^images\/[\w./%-]+$/.test(value) && !value.includes('..');
 }
 
+function gallery(paths) {
+  if (!Array.isArray(paths) || paths.length > 12 || paths.some(src => typeof src !== 'string' || !validImagePath(src))) {
+    throw invalid('Use up to 12 uploaded or existing catalog photos per gallery.');
+  }
+  return [...new Set(paths)];
+}
+
+function colorGalleries(input, previous, variants) {
+  const colors = new Set(variants.map(v => v.o[1]?.toLowerCase()).filter(Boolean));
+  const source = input === undefined ? previous?.colorwayImages || {} : input;
+  if (!source || typeof source !== 'object' || Array.isArray(source)) throw invalid('Invalid colorway photos.');
+  const galleries = new Map();
+  for (const [name, paths] of Object.entries(source)) {
+    const key = name.trim().toLowerCase();
+    if (input === undefined && !colors.has(key)) continue;
+    if (!colors.has(key) || galleries.has(key)) throw invalid('Match each photo gallery to one named colorway.');
+    const photos = gallery(paths);
+    if (photos.length) galleries.set(key, photos);
+  }
+  return Object.fromEntries(galleries);
+}
+
 function matchesImageType(bytes, mime) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 16) return false;
   if (mime === 'image/png') return bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'));
@@ -31,9 +53,7 @@ function matchesImageType(bytes, mime) {
 export function productDraft(input, handle, previous, published) {
   const title = string(input?.title, 160);
   if (!title) throw invalid('Enter a product name.');
-  if (!Array.isArray(input.images) || input.images.length > 12 || input.images.some(src => typeof src !== 'string' || !validImagePath(src))) {
-    throw invalid('Use up to 12 uploaded or existing catalog photos.');
-  }
+  const images = gallery(input.images);
   if (!Array.isArray(input.variants) || input.variants.length < 1 || input.variants.length > 30) {
     throw invalid('Add between 1 and 30 size and color combinations.');
   }
@@ -86,7 +106,8 @@ export function productDraft(input, handle, previous, published) {
   const wmin = priced.find(variant => variant.p === pmin).w ?? null;
   const sale = wmin && wmin > pmin ? Math.round(100 * (wmin - pmin) / wmin) : 0;
   return {
-    ...previous, handle, title, text: string(input.text, 8000), images: [...new Set(input.images)],
+    ...previous, handle, title, text: string(input.text, 8000), images,
+    colorwayImages: colorGalleries(input.colorwayImages, previous, variants),
     options: hasColors ? ['Size', 'Colorway'] : ['Size'], soldOut, variants, url: 'product.html?handle=' + handle + '&variant=' + variants[0].id,
     available: variants.some(variant => variant.a), pmin, pmax: Math.max(...prices),
     wmin, wmax: originalPrices.length ? Math.max(...originalPrices) : null, sale,
@@ -120,7 +141,11 @@ export function mountCatalog(app, pool, requireAdmin, storefrontOrigin) {
     const { rows } = await pool.query(`
       SELECT published FROM catalog_products WHERE published IS NOT NULL ORDER BY published_at DESC, handle
     `);
-    return { products: rows.map(row => row.published) };
+    return { products: rows.map(({published: product}) => {
+      // A product with a gallery for every color can use the first color as its shop cover.
+      if (product.images.length) return product;
+      return {...product, images: product.colorwayImages[product.variants[0].o[1].toLowerCase()]};
+    }) };
   });
   app.get('/api/catalog/products', catalog.serve);
 
@@ -164,8 +189,12 @@ export function mountCatalog(app, pool, requireAdmin, storefrontOrigin) {
     if ((current?.version || 0) !== version) throw invalid('This product changed. Reload it before saving again.', 409);
     if (action === 'unpublish' && !current?.published) throw invalid('This product is already unpublished.', 409);
     const draft = action === 'unpublish' ? current.draft : productDraft(product, handle, current?.draft, current?.published);
-    if (action === 'publish' && !draft.images.length) throw invalid('Add a product photo before publishing.');
-    const imageIds = draft.images.map(src => src.match(IMAGE_PATH)?.[1]).filter(Boolean);
+    if (action === 'publish' && !draft.images.length &&
+        draft.variants.some(v => !v.o[1] || !Object.hasOwn(draft.colorwayImages, v.o[1].toLowerCase()))) {
+      throw invalid('Add a shared product photo or upload photos for every colorway before publishing.');
+    }
+    const paths = [...draft.images, ...Object.values(draft.colorwayImages || {}).flat()];
+    const imageIds = [...new Set(paths.map(src => src.match(IMAGE_PATH)?.[1]).filter(Boolean))];
     if (imageIds.length) {
       const { rows } = await pool.query('SELECT id FROM catalog_images WHERE id = ANY($1::uuid[])', [imageIds]);
       if (rows.length !== imageIds.length) throw invalid('An uploaded photo is missing. Upload it again.');

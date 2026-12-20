@@ -65,6 +65,7 @@ function editable(product) {
     title: product.title,
     text: product.text || '',
     images: product.images,
+    colorwayImages: product.colorwayImages || {},
     soldOut: product.soldOut === true,
     variants: product.variants.map(variant => ({
       id: variant.id, size: variant.o[0], colorway: variant.o[1] || '', ...(variant.colorHex ? { colorHex: variant.colorHex } : {}), priceNaira: variant.p / 100,
@@ -97,6 +98,7 @@ function validate(products) {
 function apiProduct(product, knownIds) {
   return {
     title: product.title, text: product.text, images: product.images, soldOut: product.soldOut,
+    colorwayImages: product.colorwayImages,
     variants: product.variants.map(variant => ({
       id: knownIds.has(variant.id) ? variant.id : '',
       o: [variant.size, variant.colorway || ''], ...(variant.colorHex ? { colorHex: variant.colorHex } : {}), p: Math.round(variant.priceNaira * 100),

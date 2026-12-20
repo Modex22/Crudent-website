@@ -31,6 +31,12 @@ The product catalog and approved lookbook each share one 15-second cache per API
 
 Checkout always queries the published catalog and store settings directly. Keep checkout, payment verification, customer tracking and admin APIs out of shared caches. Leave any CDN configured to respect the API's Cache-Control and Vary headers.
 
+### Currency estimates
+
+The storefront requests `GET /api/rates` from the Tracking API when a shopper selects a foreign currency. The first request after 24 hours refreshes USD, GBP, EUR, CAD and GHS from [Frankfurter](https://frankfurter.dev/). Each rate is the amount of that currency for one naira. The service saves the last complete set in PostgreSQL and shares it across shoppers. The browser also caches it for the rest of that period. During an outage, the API retries on demand after 15 minutes and the storefront falls back to NGN if no quote from the last seven days is available. Checkout is always priced and charged in NGN.
+
+Deploy the API first, then the static storefront. The database table is created on startup. No API key or scheduled job is needed. Check the public endpoint's `asOf` date after deployment.
+
 The root `railpack.json` selects the static storefront. In Railway check **Crudent-website → Deployments** for Website mode or **Switch to Website** if available. This is the storefront only. See [Railway Websites](https://docs.railway.com/websites).
 
 In **Tracking API → Variables**, a `DATABASE_URL` referencing `${{Postgres.DATABASE_URL}}` normally uses the private network. Verify the host ends in `.railway.internal` without sharing credentials. If the existing URL uses a public proxy, you can set `DATABASE_PRIVATE_URL` to the private reference for the same database. The API prefers this override. Leave it unset if already using the private host. After deployment, check `/health` and compare CPU, RAM and outbound traffic per service in Railway Usage.
@@ -89,8 +95,22 @@ If email history reports missing configuration, open Railway → **Tracking API*
 
 The existing `/admin/tracking` address opens Studio after sign-in. Navigation scrolls horizontally on phones. The CMS uses the storefront logo, locally served Anton font, and Crudent red/black styling.
 
+### Visual editor
+
+Deploy both the storefront and Tracking API for the initial setup. Include `public/studio/visual.js` and `public/studio/visual.css` in the API deployment. Set `APP_URL` on the API to the final public storefront origin, without a page path. In the storefront's `js/config.js`, set `CRUDENT_TRACKING_API_BASE` to the origin where you open Studio. The preview checks both addresses. Only the separate code workspace needs `STUDIO_GITHUB_TOKEN`.
+
+1. Open **Editor**, select a page and choose a preview size. Click a highlighted element or choose it from **Sections**. On phones, use **Show panel** to see the list.
+2. Use **Save draft** to keep changes private in PostgreSQL. **Publish** updates the entire design. Refresh the storefront after 15 seconds. Future edits through the visual editor need no redeploy.
+3. Use **History** to load one of the last 20 published backups for review. Publish again to make the restored design live. Backups cover design settings and references to images. Products, orders and image files are managed separately.
+
+The storefront uses the published design from `/api/storefront` and falls back to `content/site.json` if there is no published design or the service is unavailable.
+
+### Product controls
+
 - **Analytics:** choose 7, 30 or 90 days for verified payment totals, paid orders, average order, items sold, daily sales and best sellers. Dates use Lagos time. Successful NGN payments count by payment date, with creation date as a fallback for older records. Payment totals include delivery/service fees. Recorded test payments are included; visitor analytics and profit are not measured. Checkout status counts use checkout creation date.
-- **Colorways:** Products → select a product → add sizes once, then add colorways. Every colorway receives the same sizes; each size/color combination has its own price, stock and availability. Name each colorway and use its color picker for custom shades. New sizes and colorways copy prices, not stock. Leave colorways unused for a size-only product. Upload photos of the colorways in the shared product gallery. Save draft, then Publish. The storefront selectors, quick add, cart and order details retain the selected colorway.
+- In **Products**, add sizes once, then name each colorway and choose its shade. Each size and color combination has its own price, stock and availability. New sizes and colors copy prices and start with blank stock. Leave colorways unused for a size-only product.
+- Under **Colorway photos**, select **+ Add photos** to upload up to 12 photos per color. Reorder with the arrows. The first photo appears in quick add, cart and checkout. The product gallery switches when the shopper changes color and stays in place when they change size. Colors without photos use **Shared photos**. If every color has photos, you can leave the shared gallery empty and the first color supplies the shop cover.
+- Select **Save draft** or **Publish**. The product sync file stores galleries in `colorwayImages`, keyed by lowercase color name. Deploy the updated Tracking API and storefront together. The galleries use the existing product JSON and catalog image storage.
 - **Sold out:** check “Mark entire product sold out” and Publish. The product remains visible but cannot be purchased. Stock values are retained. Uncheck and Publish to reopen sales; individual zero-stock/disabled variants remain unavailable. Set one variant's stock to 0 to sell out only that combination.
 - **Code sync:** downloaded `products-local.json` now includes product-level `soldOut` and variant-level `colorway`. Keep existing IDs. Upload saves drafts; publish in the CMS as before.
 

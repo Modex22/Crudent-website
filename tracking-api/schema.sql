@@ -120,3 +120,7 @@ CREATE INDEX IF NOT EXISTS checkout_orders_email_time ON checkout_orders(email, 
 
 CREATE TABLE IF NOT EXISTS studio_pushes (sha text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS studio_settings (id integer PRIMARY KEY CHECK(id=1), value jsonb NOT NULL, version integer NOT NULL);
+CREATE TABLE IF NOT EXISTS storefront_rates (
+  id integer PRIMARY KEY CHECK (id = 1),
+  snapshot jsonb NOT NULL
+);

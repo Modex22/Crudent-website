@@ -34,6 +34,20 @@ test('custom color picker values persist for named colorways and must agree acro
   assert.deepEqual(inherited.variants.map(v=>v.colorHex),['#123abc','#123abc']);
 });
 
+test('colorway galleries are ordered, scoped to a named color and independent of size', () => {
+  const item = input([variant('m','Red'),variant('l','Red'),variant('m','Blue')]);
+  const photos = ['images/red-back.webp','images/red-front.webp'];
+  const draft = productDraft({...item,colorwayImages:{Red:[...photos,photos[0]]}},'tee');
+  assert.deepEqual(draft.colorwayImages,{red:photos});
+  assert.deepEqual(draft.images,item.images);
+  assert.deepEqual(productDraft(item,'tee',draft).colorwayImages,{red:photos});
+  assert.deepEqual(productDraft({...item,colorwayImages:{}},'tee',draft).colorwayImages,{});
+  assert.deepEqual(productDraft(input([variant('m','Blue')]),'tee',draft).colorwayImages,{});
+  for(const colorwayImages of [{Green:photos},{Red:['https://outside.test/photo.jpg']},{Red:Array(13).fill(photos[0])},{Red:'bad'},null]){
+    assert.throws(()=>productDraft({...item,colorwayImages},'tee'),{status:400});
+  }
+});
+
 test('sold-out toggle preserves stock and IDs, and reopening respects individual availability', () => {
   const original=productDraft(input([variant('m','Black'),{...variant('l','Black'),s:0},{...variant('xl','Black'),en:false}]),'tee');
   const edit=p=>({...p,variants:p.variants.map(v=>({...v,w:v.w??null}))});

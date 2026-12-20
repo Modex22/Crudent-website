@@ -726,6 +726,11 @@ html.js body[data-view="cart"] main{visibility:hidden;animation:cart-reveal 0s 2
 .gutter.look { width: 100%; max-width: 1440px; margin-inline: auto; padding: 0 3px 54px; }
 .look-library-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 24px 13px 14px; }
 .look-library-head h1 { margin: 0; font-size: clamp(30px, 5vw, 52px); line-height: 1.05; font-weight: 400; }
+@media (max-width: 520px) {
+  .look-library-head { flex-wrap: wrap; gap: 10px; }
+  .look-library-head h1 { font-size: clamp(19px, 5.8vw, 30px); }
+  .look-filter { padding-inline: 9px; }
+}
 .look-library-head p { margin: 5px 0 0; font-size: 13px; color: #aaa; letter-spacing: .04em; }
 .look-filters { display: inline-flex; padding: 3px; background: #191919; border: 1px solid #333; border-radius: 24px; }
 .look-filters[hidden], .look-i[hidden], .look-empty[hidden] { display: none; }

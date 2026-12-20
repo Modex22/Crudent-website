@@ -153,6 +153,10 @@ window.createStudio = function(api) {
     await load(head);
   }
   async function visual(n){
+    if(typeof window.createVisualEditor!=='function'){
+      try{await import('/admin/studio-assets/visual.js?retry='+Date.now());}catch{}
+      if(typeof window.createVisualEditor!=='function')throw Error('The editor could not load. Retry Editor or redeploy the Tracking API with visual.js and visual.css.');
+    }
     const design=await api(root+'/design');
     if(n!==generation)return;
     visualEditor=window.createVisualEditor(body,api,design,changed=>{dirty=changed;},()=>{

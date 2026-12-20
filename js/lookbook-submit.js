@@ -36,7 +36,7 @@
         figure.style.setProperty('--ar', '1');
         const image = document.createElement('img');
         image.src = endpoint(photo.imageUrl);
-        image.alt = photo.caption || 'Crudent fan lookbook photo';
+        image.alt = photo.caption || 'Crudent fan gallery photo';
         image.loading = 'lazy';
         image.draggable = false;
         figure.appendChild(image);

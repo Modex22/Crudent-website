@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mountCatalog, setupCatalog } from './catalog.mjs';
 import { publicFeed } from './public-feed.mjs';
+import { exchangeRates } from './exchange-rates.mjs';
 import {adminSessions,missingEmailSettings} from './admin-sessions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -316,7 +317,7 @@ async function start() {
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
     const serviceOrigin=(process.env.SERVICE_ORIGIN||'').replace(/\/$/,'') || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
     const publicCatalogRead = req.method === 'GET' && (req.path === '/api/catalog/products' || req.path === '/api/lookbook' || req.path === '/api/config' || req.path === '/api/verify' || /^\/api\/catalog\/images\/[\da-f-]+$/i.test(req.path));
-    if (publicCatalogRead || (req.method === 'GET' && req.path === '/api/storefront')) {
+    if (publicCatalogRead || (req.method === 'GET' && ['/api/storefront','/api/rates'].includes(req.path))) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (origin && (allowed.includes(origin) || origin === APP_URL || origin === serviceOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
@@ -370,6 +371,7 @@ async function start() {
   });
   app.use(express.json({ limit: '8mb' }));
   mountCatalog(app, pool, publicAdmin, APP_URL);
+  app.get('/api/rates', exchangeRates(pool));
   const limitStudio=(req,res,next)=>rateLimit(req,res,next,'studio',30,60);
   mountGit(app,pool,publicAdmin,limitStudio);
   mountStudio(app,pool,publicAdmin,defaults,APP_URL,limitStudio);

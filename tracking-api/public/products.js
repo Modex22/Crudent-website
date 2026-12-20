@@ -77,8 +77,9 @@ window.createProductAdmin = function createProductAdmin(api, message) {
     }
   }
 
-  function renderPhotos() {
-    photos.replaceChildren(...images.map((src, index) => {
+  function renderPhotos(target = photos, paths = images, upload = $('#productUpload')) {
+    const refresh = () => renderPhotos(target, paths, upload);
+    target.replaceChildren(...paths.map((src, index) => {
       const item = node('li', '', 'product-photo');
       const image = node('img');
       image.alt = 'Product photo ' + (index + 1);
@@ -86,18 +87,18 @@ window.createProductAdmin = function createProductAdmin(api, message) {
       image.src = src.startsWith('/') ? src : storeOrigin + '/' + src;
       const controls = node('div', '', 'photo-controls');
       function move(to) {
-        [images[index], images[to]] = [images[to], images[index]];
-        renderPhotos();
-        photos.children[to].querySelector('button:not([disabled])')?.focus();
+        [paths[index], paths[to]] = [paths[to], paths[index]];
+        refresh();
+        target.children[to].querySelector('button:not([disabled])')?.focus();
       }
       const up = button('↑', 'Move photo ' + (index + 1) + ' earlier', () => move(index - 1));
       const down = button('↓', 'Move photo ' + (index + 1) + ' later', () => move(index + 1));
       up.disabled = index === 0;
-      down.disabled = index === images.length - 1;
+      down.disabled = index === paths.length - 1;
       controls.append(up, down, button('Remove', 'Remove photo ' + (index + 1), () => {
-        images.splice(index, 1);
-        renderPhotos();
-        $('#productUpload').focus();
+        paths.splice(index, 1);
+        refresh();
+        upload.focus();
       }));
       item.append(image, node('span', index === 0 ? 'Cover photo' : 'Photo ' + (index + 1), 'small'), controls);
       return item;
@@ -190,11 +191,30 @@ window.createProductAdmin = function createProductAdmin(api, message) {
     header.append(picker, label);
     header.append(button('Remove colorway', 'Remove colorway ' + (color.name || ''), () => {
       if (colorways.length > 1) colorways = colorways.filter(item => item !== color);
-      else { color.name = ''; color.hex = ''; color.active = false; }
+      else { color.name = ''; color.hex = ''; color.active = false; color.images = []; }
       renderVariants();
       $('#addProductColor').focus();
     }));
     return header;
+  }
+
+  function colorPhotos(color) {
+    const section = node('div', '', 'color-photos');
+    const heading = node('strong', 'Colorway photos');
+    const input = node('input');
+    input.type = 'file';
+    input.accept = $('#productUpload').accept;
+    input.multiple = true;
+    input.id = 'colorUpload-' + color.key;
+    const label = node('label', '+ Add photos', 'button');
+    label.htmlFor = input.id;
+    const gallery = node('ol', '', 'product-photos');
+    const note = node('p', '', 'hint');
+    note.setAttribute('role', 'status');
+    input.addEventListener('change', () => uploadPhotos(input, color.images, note));
+    section.append(heading, input, label, gallery, note);
+    renderPhotos(gallery, color.images, input);
+    return section;
   }
 
   function renderVariants() {
@@ -202,7 +222,7 @@ window.createProductAdmin = function createProductAdmin(api, message) {
     sizeList.replaceChildren(...sizes.map(sizeField));
     variants.replaceChildren(...colorways.map(color => {
       const group = node('section', '', 'product-color-group');
-      if (color.active) group.append(colorField(color));
+      if (color.active) group.append(colorField(color), colorPhotos(color));
       group.append(...sizes.map(size => variantRow(size, color)));
       return group;
     }));
@@ -232,7 +252,7 @@ window.createProductAdmin = function createProductAdmin(api, message) {
   function addColorway() {
     if ((colorways.length + 1) * sizes.length > 30) return message(feedback, 'You can add up to 30 size and color combinations.', 'error');
     colorways.forEach(color => { color.active = true; });
-    const color = { key: ++nextKey, name: '', hex: '', active: true, variants: new Map() };
+    const color = { key: ++nextKey, name: '', hex: '', active: true, images: [], variants: new Map() };
     const template = colorways[0];
     sizes.forEach(size => {
       const source = template.variants.get(size.key);
@@ -275,7 +295,12 @@ window.createProductAdmin = function createProductAdmin(api, message) {
       let size = sizes.find(item => item.name.toLowerCase() === sizeName.toLowerCase());
       if (!size) { size = { key: ++nextKey, name: sizeName }; sizes.push(size); }
       let color = colorways.find(item => item.name.toLowerCase() === colorName.toLowerCase());
-      if (!color) { color = { key: ++nextKey, name: colorName, hex: '', active: Boolean(colorName), variants: new Map() }; colorways.push(color); }
+      if (!color) {
+        const paths = product?.colorwayImages?.[colorName.toLowerCase()];
+        color = { key: ++nextKey, name: colorName, hex: '', active: Boolean(colorName),
+          images: Array.isArray(paths) ? [...paths] : [], variants: new Map() };
+        colorways.push(color);
+      }
       if (variant.colorHex) color.hex = variant.colorHex;
       if (color.hex) color.active = true;
       color.variants.set(size.key, variantFor(variant));
@@ -291,10 +316,16 @@ window.createProductAdmin = function createProductAdmin(api, message) {
   function setBusy(value) {
     busy = value;
     form.querySelectorAll('button, input, textarea').forEach(control => {
-      if (!value && photos.contains(control)) return;
+      if (!value && control.closest('.product-photos')) return;
       control.disabled = value;
     });
-    if (!value) renderPhotos();
+    if (!value) {
+      renderPhotos();
+      for (const color of colorways) {
+        const input = $('#colorUpload-' + color.key);
+        if (input) renderPhotos(input.parentElement.querySelector('ol'), color.images, input);
+      }
+    }
   }
 
   function toMinorUnits(value) {
@@ -307,6 +338,8 @@ window.createProductAdmin = function createProductAdmin(api, message) {
       text: fields.text.value,
       soldOut: fields.soldOut.checked,
       images,
+      colorwayImages: Object.fromEntries(colorways.filter(color => color.images.length)
+        .map(color => [color.name.trim().toLowerCase(), color.images])),
       variants: colorways.flatMap(color => sizes.map(size => {
         const variant = color.variants.get(size.key);
         return {
@@ -382,15 +415,15 @@ window.createProductAdmin = function createProductAdmin(api, message) {
       fields.handle.value = fields.title.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 100).replace(/^-+|-+$/g, '');
     }
   });
-  $('#productUpload').addEventListener('change', async event => {
-    const input = event.currentTarget;
+  $('#productUpload').addEventListener('change', event => uploadPhotos(event.currentTarget, images, feedback));
+  async function uploadPhotos(input, paths, note) {
     const files = Array.from(input.files);
     if (!files.length) return;
     input.value = '';
-    if (images.length + files.length > 12) return message(feedback, 'You can add up to 12 photos.', 'error');
+    if (paths.length + files.length > 12) return message(note, 'You can add up to 12 photos per gallery.', 'error');
     const activeSession = session;
     setBusy(true);
-    message(feedback, 'Uploading photos…');
+    message(note, 'Uploading photos…');
     try {
       for (const file of files) {
         if (file.size > 5 * 1024 * 1024 || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
@@ -400,15 +433,15 @@ window.createProductAdmin = function createProductAdmin(api, message) {
           method: 'POST', headers: { 'Content-Type': file.type }, body: file
         });
         if (activeSession !== session) return;
-        if (!images.includes(result.src)) images.push(result.src);
+        if (!paths.includes(result.src)) paths.push(result.src);
       }
-      message(feedback, 'Photos added. Save or publish to keep them on this product.', 'success');
+      message(note, 'Photos added. Save or publish to keep them.', 'success');
     } catch (error) {
-      if (activeSession === session) message(feedback, error.message, 'error');
+      if (activeSession === session) message(note, error.message, 'error');
     } finally {
       if (activeSession === session) setBusy(false);
     }
-  });
+  }
   form.addEventListener('submit', event => {
     event.preventDefault();
     save(event.submitter?.value || 'draft');

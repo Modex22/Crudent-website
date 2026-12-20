@@ -9,7 +9,7 @@
     contactEmail:'.foot-contact[data-h8-contact=email]', newsletter:'.foot-news h2'
   };
   const fields = {...shared, heading:'main h1:not(.seo-h1):not(.pdp-info h1)', introduction:'.track-intro',
-    hero:'#hero', heroButton:'.hero-cta', heroImage:'.hero-slide:first-child, .hero-slide:last-child',
+    hero:'#hero', desktopImage:'.hero-desktop-image', heroButton:'.hero-cta', heroImage:'.hero-slide:first-child, .hero-slide:last-child',
     releases:'#newRelease', releaseTitle:'#newReleaseTitle', releaseLink:'.new-release-all',releaseKicker:'.new-release-kicker'};
   for(let i=2;i<=7;i++)fields['slide'+i]='.hero-slide:nth-child('+i+')';
   let design,selected,baseline;
@@ -100,7 +100,12 @@
       }
       const order=data.order||(data.reverse?['releases','hero']:[]);
       if(preview||order.length||data.blocks?.length){
-        for(const id of new Set([...order,...sections.keys()]))if(sections.has(id))main.append(sections.get(id));
+        const desired=[...new Set([...order,...sections.keys()])].map(id=>sections.get(id)).filter(Boolean);
+        let next=null;
+        for(const node of desired.reverse()){
+          if(node.parentNode!==main || node.nextElementSibling!==next)main.insertBefore(node,next);
+          next=node;
+        }
       }
     }
     if(preview){

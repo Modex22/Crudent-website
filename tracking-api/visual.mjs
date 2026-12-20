@@ -1,7 +1,7 @@
 import { publicFeed } from './public-feed.mjs';
 
 const pages = ['index.html','shop.html','product.html','lookbook.html','contact.html','track.html'];
-const fields = ['logo','favicon','announcement','instagram','x','tiktok','homeLink','shopLink','lookbookLink','contactEmail','newsletter','heading','introduction','hero','heroButton','heroImage','releases','releaseTitle','releaseLink','releaseKicker','slide2','slide3','slide4','slide5','slide6','slide7'];
+const fields = ['logo','favicon','announcement','instagram','x','tiktok','homeLink','shopLink','lookbookLink','contactEmail','newsletter','heading','introduction','hero','desktopImage','heroButton','heroImage','releases','releaseTitle','releaseLink','releaseKicker','slide2','slide3','slide4','slide5','slide6','slide7'];
 const isObject = v => v && typeof v==='object' && !Array.isArray(v);
 function check(ok, error='Invalid storefront draft.') {
   if(!ok) throw Object.assign(new Error(error),{status:400});
