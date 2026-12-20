@@ -354,7 +354,7 @@
 
   /* the maker's tag, same as in the site footer (styles and the jumping dot come from theme.css and theme.js) */
   var made = el('div', 'made');
-  made.innerHTML = '<a class="choja-tag modex-credit" href="https://modex.com" target="_blank" rel="noopener noreferrer" aria-label="Visit Modex"><span class="modex-label">powered by</span><img class="modex-logo" src="images/modex.svg" alt="Modex"></a>';
+  made.innerHTML = '<a class="choja-tag modex-credit" href="https://modexart.com" target="_blank" rel="noopener noreferrer" aria-label="Visit Modex"><span class="modex-label">powered by</span><img class="modex-logo" src="images/modex.svg" alt="Modex"></a>';
   side.appendChild(inner); side.appendChild(ft); side.appendChild(made); box.appendChild(side);
 
   var root = document.documentElement, prevOverflow = root.style.overflow;

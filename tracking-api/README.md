@@ -25,6 +25,16 @@ The public lookbook includes a photo submission form. `POST /api/lookbook/submis
 5. Set the Resend variables after adding and verifying your sending domain.
 6. Start with `npm start`. The schema is installed at startup. Admin is at `/admin/tracking`; health is at `/health`.
 
+## Public caching and Railway usage
+
+The product catalog and approved lookbook each share one 15-second cache per API process. Concurrent reads share one database query. Browsers and CDNs can reuse the response for the remaining time, then revalidate it using its ETag. Large JSON responses support gzip. Publishing, unpublishing or moderating clears the relevant cache in the process handling the write. Other processes and browsers may still show the previous response for up to 15 seconds. An already open page needs a new load to see changes.
+
+Checkout always queries the published catalog and store settings directly. Keep checkout, payment verification, customer tracking and admin APIs out of shared caches. Leave any CDN configured to respect the API's Cache-Control and Vary headers.
+
+The root `railpack.json` selects the static storefront. In Railway check **Crudent-website → Deployments** for Website mode or **Switch to Website** if available. This is the storefront only. See [Railway Websites](https://docs.railway.com/websites).
+
+In **Tracking API → Variables**, a `DATABASE_URL` referencing `${{Postgres.DATABASE_URL}}` normally uses the private network. Verify the host ends in `.railway.internal` without sharing credentials. If the existing URL uses a public proxy, you can set `DATABASE_PRIVATE_URL` to the private reference for the same database. The API prefers this override. Leave it unset if already using the private host. After deployment, check `/health` and compare CPU, RAM and outbound traffic per service in Railway Usage.
+
 ## Railway deployment
 
 1. In the existing Railway project, add a service from this repository and set its **Root Directory** to `/tracking-api`.

@@ -1,4 +1,5 @@
 import express from 'express';
+import { publicFeed } from './public-feed.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -102,12 +103,13 @@ export async function setupCatalog(pool) {
 export function mountCatalog(app, pool, requireAdmin, storefrontOrigin) {
   app.get('/admin/products.js', (_req, res) => res.sendFile(fileURLToPath(new URL('./public/products.js', import.meta.url))));
 
-  app.get('/api/catalog/products', async (_req, res) => {
+  const catalog = publicFeed(async () => {
     const { rows } = await pool.query(`
       SELECT published FROM catalog_products WHERE published IS NOT NULL ORDER BY published_at DESC, handle
     `);
-    res.set('Cache-Control', 'no-store').json({ products: rows.map(row => row.published) });
+    return { products: rows.map(row => row.published) };
   });
+  app.get('/api/catalog/products', catalog.serve);
 
   app.get('/api/catalog/images/:id', async (req, res) => {
     if (!IMAGE_PATH.test('/api/catalog/images/' + req.params.id)) throw invalid('Photo not found.', 404);
@@ -168,6 +170,7 @@ export function mountCatalog(app, pool, requireAdmin, storefrontOrigin) {
           WHERE handle=$1 AND version=$5 RETURNING *, draft IS DISTINCT FROM published AS has_draft
         `, [...params, version]);
     if (!saved) throw invalid('This product changed. Reload it before saving again.', 409);
+    if (action !== 'draft') catalog.invalidate();
     res.status(version ? 200 : 201).set('Cache-Control', 'no-store').json(view(saved));
   });
 }

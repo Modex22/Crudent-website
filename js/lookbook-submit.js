@@ -24,7 +24,7 @@
 
   async function loadApprovedPhotos() {
     try {
-      const response = await fetch(endpoint('/api/lookbook'), { cache: 'no-store' });
+      const response = await fetch(endpoint('/api/lookbook'));
       if (!response.ok) return;
       const data = await response.json();
       (Array.isArray(data.photos) ? data.photos : []).forEach((photo, index) => {

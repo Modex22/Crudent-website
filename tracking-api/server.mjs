@@ -11,13 +11,15 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mountCatalog, setupCatalog } from './catalog.mjs';
+import { publicFeed } from './public-feed.mjs';
 import {adminSessions,missingEmailSettings} from './admin-sessions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const { Pool } = pg;
+const databaseUrl = process.env.DATABASE_PRIVATE_URL || process.env.DATABASE_URL;
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
+  connectionString: databaseUrl,
   ssl: process.env.PGSSLMODE === 'require' ? { rejectUnauthorized: false } : undefined,
   max: 8,
   idleTimeoutMillis: 30_000
@@ -290,7 +292,10 @@ function toPublic(row, history) {
 }
 
 async function start() {
-  if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
+  if (!databaseUrl) throw new Error('DATABASE_URL or DATABASE_PRIVATE_URL is required.');
+  if (process.env.RAILWAY_ENVIRONMENT_ID && !new URL(databaseUrl).hostname.endsWith('.railway.internal')) {
+    console.warn('Database host is outside railway.internal. For Railway Postgres, reference the private DATABASE_URL to avoid public network charges.');
+  }
   if (!ADMIN_EMAIL || !process.env.ADMIN_PASSWORD_HASH || SESSION_SECRET.length < 32) throw new Error('Set ADMIN_EMAIL, ADMIN_PASSWORD_HASH, and a SESSION_SECRET with at least 32 characters.');
   await pool.query(await readFile(path.join(__dirname, 'schema.sql'), 'utf8'));
   await setupCatalog(pool);
@@ -301,7 +306,8 @@ async function start() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('X-Frame-Options', 'DENY');
-    if (req.path.startsWith('/api/admin/')) res.setHeader('Cache-Control', 'no-store');
+    // Deny caching by default, including errors. Public feeds and assets opt in.
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     if (req.path.startsWith('/admin/')) {
       const images = /^https?:\/\/[^\s;]+$/.test(APP_URL) ? "img-src 'self' data: " + new URL(APP_URL).origin : "img-src 'self' data:";
       res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self' " + (APP_URL ? new URL(APP_URL).origin : "'none'") + "; " + images + "; connect-src 'self'; form-action 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'");
@@ -310,7 +316,7 @@ async function start() {
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
     const serviceOrigin=(process.env.SERVICE_ORIGIN||'').replace(/\/$/,'') || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
     const publicCatalogRead = req.method === 'GET' && (req.path === '/api/catalog/products' || req.path === '/api/lookbook' || req.path === '/api/config' || req.path === '/api/verify' || /^\/api\/catalog\/images\/[\da-f-]+$/i.test(req.path));
-    if (origin && publicCatalogRead) {
+    if (publicCatalogRead) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (origin && (allowed.includes(origin) || origin === APP_URL || origin === serviceOrigin)) {
       res.setHeader('Access-Control-Allow-Origin', origin);
@@ -423,21 +429,20 @@ async function start() {
     } catch (e) { next(e); }
   });
 
-  app.get('/api/lookbook', async (_req, res, next) => {
-    try {
-      const { rows } = await pool.query(`
-        SELECT id, image_id, fan_name, caption, status, reviewed_at, created_at
-        FROM lookbook_submissions
-        WHERE status='approved'
-        ORDER BY reviewed_at DESC NULLS LAST, created_at DESC
-        LIMIT 200
-      `);
-      res.set('Cache-Control', 'no-store').json({ photos: rows.map(row => ({
-        id: row.id, imageUrl: '/api/catalog/images/' + row.image_id,
-        name: row.fan_name, caption: row.caption, createdAt: row.created_at
-      })) });
-    } catch (e) { next(e); }
+  const lookbook = publicFeed(async () => {
+    const { rows } = await pool.query(`
+      SELECT id, image_id, fan_name, caption, created_at
+      FROM lookbook_submissions
+      WHERE status='approved'
+      ORDER BY reviewed_at DESC NULLS LAST, created_at DESC
+      LIMIT 200
+    `);
+    return { photos: rows.map(row => ({
+      id: row.id, imageUrl: '/api/catalog/images/' + row.image_id,
+      name: row.fan_name, caption: row.caption, createdAt: row.created_at
+    })) };
   });
+  app.get('/api/lookbook', lookbook.serve);
 
   app.post('/api/lookbook/submissions', (req, res, next) => rateLimit(req, res, next, 'lookbook-submit', 5, 3600), async (req, res, next) => {
     try {
@@ -501,6 +506,7 @@ async function start() {
         WHERE id=$1 RETURNING id, image_id, fan_name, fan_email, caption, status, reviewed_at, reviewed_by, created_at
       `, [req.params.id, status, req.admin]);
       if (!row) throw httpError(404, 'Submission not found.');
+      lookbook.invalidate();
       res.json({ submission: lookbookView(row) });
     } catch (e) { next(e); }
   });
@@ -508,10 +514,15 @@ async function start() {
   app.get('/api/admin/tracking', publicAdmin, async (req, res, next) => {
     try {
       const q = text(req.query.q, 180);
-      const { rows } = await pool.query(`SELECT * FROM tracking_records
+      const summary = req.query.summary === '1';
+      const columns = summary ? 'id, order_reference, tracking_number, customer_email, status' : '*';
+      const { rows } = await pool.query(`SELECT ${columns} FROM tracking_records
         WHERE $1='' OR order_reference ILIKE '%'||$1||'%' OR tracking_number ILIKE '%'||$1||'%' OR customer_email ILIKE '%'||$1||'%'
         ORDER BY updated_at DESC LIMIT 300`, [q]);
-      res.json({ records: rows.map(r => recordView(r)) });
+      res.json({ records: rows.map(r => summary ? ({
+        id: r.id, orderReference: r.order_reference, trackingNumber: r.tracking_number,
+        customerEmail: r.customer_email, status: r.status
+      }) : recordView(r)) });
     } catch (e) { next(e); }
   });
   app.get('/api/admin/tracking/:id', publicAdmin, async (req, res, next) => {

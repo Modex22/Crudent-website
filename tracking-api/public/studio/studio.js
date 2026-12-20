@@ -23,8 +23,12 @@ window.createStudio = function(api) {
     el('h2','Publishing');el('p',d.apiDeployment?'Running API deployment · '+d.apiDeployment:'API is responding. No Railway deployment ID reported.');
     action('View sales analytics',()=>open('Analytics'));
     if(!d.git.connected){el('p','Connect GitHub using STUDIO_GITHUB_TOKEN in Railway.');return;}
-    const repo=await api(root+'/repo');if(n!==generation)return;
-    for(const c of repo.commits)el('p',c.sha.slice(0,7)+' · '+c.message.split('\n')[0]);
+    const commits=el('div');
+    const show=action('Show recent commits',async()=>{
+      const repo=await api(root+'/repo');if(n!==generation)return;
+      for(const c of repo.commits)el('p',c.sha.slice(0,7)+' · '+c.message.split('\n')[0],commits);
+      show.remove();
+    },commits);
   }
   async function analytics(n){
     const controls=el('div');controls.className='actions';
@@ -99,9 +103,21 @@ window.createStudio = function(api) {
     }await refresh();say('Uploads saved.');}
     upload.onchange=()=>add(upload.files).catch(e=>say(e.message));list.ondragover=e=>e.preventDefault();list.ondrop=e=>{e.preventDefault();add(e.dataTransfer.files).catch(err=>say(err.message));};search.oninput=draw;await refresh();
   }
+  let aceReady;
+  function loadAce(){
+    return aceReady ??= new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='/admin/ace/ace.js';
+      script.onload=resolve;
+      script.onerror=()=>{aceReady=null;script.remove();reject(new Error('Could not load the code editor. Try again.'));};
+      document.head.append(script);
+    });
+  }
   async function workspace(n,visual){
-    const [repo,info]=await Promise.all([api(root+'/repo'),api(root+'/overview')]);if(n!==generation)return;
-    origin=info.origin;
+    const repo=await api(root+'/repo');if(n!==generation)return;
+    if(!visual)await loadAce();
+    else if(!origin)origin=(await api(root+'/overview')).origin;
+    if(n!==generation)return;
     let head=repo.head,path=visual?'content/site.json':repo.files[0],base='',source='',creating=false,previousPath='',loadSeq=0;
     const controls=el('div');controls.className='actions';
     const file=visual?null:select('Repository file',repo.files,controls);

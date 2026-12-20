@@ -1992,7 +1992,7 @@ async function bootCatalog() {
   const localPreview = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   try {
     const response = await fetch(new URL('/api/catalog/products', catalogBase), {
-      cache: 'no-store', signal: AbortSignal.timeout(5000)
+      signal: AbortSignal.timeout(5000)
     });
     if (!response.ok) throw new Error('Catalog request failed');
     const { products } = await response.json();

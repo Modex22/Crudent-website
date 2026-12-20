@@ -47,9 +47,16 @@ try {
   assert.ok(saved.published);
   browser=await chromium.launch();
   const page=await browser.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const requests=[];
+  page.on('request',r=>requests.push(new URL(r.url()).pathname));
   await page.goto(base+'/admin/tracking');
   await page.locator('#loginEmail').fill('owner@example.test');await page.locator('#loginPassword').fill('test-password-only');
   await page.locator('#loginForm button').click();await page.locator('#studioBody .metrics').waitFor();
+  assert.deepEqual(requests.filter(url=>url.startsWith('/api/admin/') && !['/api/admin/me','/api/admin/login','/api/admin/studio/overview'].includes(url)),[]);
+  assert.ok(!requests.includes('/admin/ace/ace.js'));
+  await page.locator('#trackingTab').click();
+  await page.locator('#recordCount').filter({hasText:'0 tracking records'}).waitFor();
+  assert.equal(requests.filter(url=>url==='/api/admin/tracking').length,1);
   const state=await page.context().storageState();
   const remembered=state.cookies.find(cookie=>cookie.name==='crudent_admin_session');
   assert.ok(remembered.httpOnly && remembered.expires>Date.now()/1000+29*86400);
@@ -87,7 +94,8 @@ try {
   await page.locator('#productForm button[value="publish"]').click();await page.getByText('Product published.',{exact:true}).waitFor();
   published=(await (await request('/api/catalog/products')).json()).products[0];
   assert.equal(published.available,true);assert.deepEqual(published.options,['Size','Colorway']);
-  await page.getByRole('button',{name:'Sign out',exact:true}).click();assert.equal(await page.locator('#loginPanel').isVisible(),true);
+  await page.getByRole('button',{name:'Sign out',exact:true}).click();
+  await page.locator('#loginPanel').waitFor({state:'visible'});
   await page.reload();await page.locator('#loginMessage').filter({hasText:'Sign in required'}).waitFor();
   assert.equal(await page.locator('#adminApp').isVisible(),false);
   const shop=await browser.newPage({viewport:{width:390,height:844}});

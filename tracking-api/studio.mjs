@@ -81,6 +81,6 @@ export function mountStudio(app,pool,auth,defaults,origin,limit){
     if(!/^[\da-f-]{36}$/i.test(req.params.id))return res.sendStatus(404);
     const {rows:[file]}=await pool.query('SELECT mime,bytes FROM studio_media WHERE id=$1 AND bytes IS NOT NULL',[req.params.id]);
     if(!file)return res.sendStatus(404);
-    res.type(file.mime).send(file.bytes);
+    res.set('Cache-Control','public, max-age=31536000, immutable').type(file.mime).send(file.bytes);
   });
 }
