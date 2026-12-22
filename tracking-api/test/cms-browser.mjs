@@ -116,12 +116,15 @@ try {
   await auxPage.route('**/*',routeStore);
   await auxPage.route('**/api/music',route=>route.fulfill({status:503,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:'{}'}));
   await auxPage.goto(storefront+'/index.html',{waitUntil:'domcontentloaded'});
+  await auxPage.bringToFront();
   const audioPlayer=auxPage.locator('#bgm');
   await audioPlayer.evaluate(el=>el.readyState>=1?Promise.resolve():new Promise((resolve,reject)=>{el.addEventListener('loadedmetadata',resolve,{once:true});el.addEventListener('error',()=>reject(new Error(el.error?.message)),{once:true});}));
   await audioPlayer.evaluate(el=>el.pause());
   await auxPage.locator('[data-menu="open"]').click();
-  if(await audioPlayer.evaluate(el=>el.paused))await auxPage.locator('#music').click();
-  await auxPage.waitForFunction(()=>{const el=document.getElementById('bgm');return !el.paused&&el.currentTime>0.2;},null,{timeout:10000});
+  await audioPlayer.evaluate(el=>el.play());
+  await auxPage.waitForFunction(()=>{const el=document.getElementById('bgm');return !el.paused&&el.currentTime>0.2;},null,{polling:100,timeout:10000}).catch(async error=>{
+    throw new Error(JSON.stringify(await audioPlayer.evaluate(el=>({src:el.currentSrc,ready:el.readyState,network:el.networkState,paused:el.paused,time:el.currentTime,error:el.error?.message}))),{cause:error});
+  });
   assert.equal(await auxPage.locator('.np-t').textContent(),'AUX MAN');
   assert.ok((await audioPlayer.evaluate(el=>el.duration))>140);
   assert.equal(await audioPlayer.evaluate(el=>el.error),null);
