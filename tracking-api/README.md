@@ -12,6 +12,18 @@ The service includes a server-to-server sync endpoint at `POST /api/internal/ord
 
 Do not point a replacement Railway deployment at the storefront root: it would replace the currently deployed app/API. Deploy this folder as its own service.
 
+## Storefront music
+
+Open **Admin → Music** to choose the storefront song and select **Save song**. The bundled choices are **Osime, Luwa - AUX MAN** (the default, provided as a browser-compatible MP3 converted from the supplied M4A) and **gxthestallion - TRAPJUMP**. Upload MP3, M4A, WAV, OGG or AAC files up to 20 MB each from Music or Media; uploaded tracks are immediately available in the picker and are stored in PostgreSQL. The selected track is shared across storefront pages and persists across API redeploys. The public `/api/music` endpoint exposes only the selected track; the admin library and upload require sign-in. The bundled default still works if the API is unavailable. Reload an already open storefront page to pick up a newly saved selection. Upload only audio you are authorized to use.
+
+## Newsletter subscriber storage
+
+The storefront signup forms and checkout email opt-in save addresses to PostgreSQL through `POST /api/newsletter/subscribe`. No Resend key or verified sending domain is required to collect signups. Addresses are normalized and deduplicated; the database records the signup date, source page, consent wording, and unsubscribe status. Repeated signups do not reactivate unsubscribed addresses. Only people who submit the signup form or select email updates at checkout are added.
+
+Open **Admin → Subscribers** to see counts, search emails, page through the list, or unsubscribe an address. Subscriber data is available only through authenticated admin endpoints. Public signups use the existing per-IP rate limiter and a honeypot; they do not reveal whether an address already exists. This is a single opt-in list: addresses are not email-verified, and campaign sending and public unsubscribe links are not implemented yet.
+
+Deploy the Tracking API first (the table is created automatically on startup), then the storefront. Keep `CRUDENT_TRACKING_API_BASE` in `js/config.js` pointing to the API and `APP_URL` or `CORS_ORIGINS` set to the storefront's origin. Test by submitting your email in the footer, checking **Subscribers**, and submitting it again to confirm the count does not increase. Storage uses the existing database and survives API restarts; retain your normal PostgreSQL backups. No subscriber data is stored in the repository.
+
 ## Fan lookbook submissions
 
 The public lookbook includes a photo submission form. `POST /api/lookbook/submissions` accepts a JPG, PNG, or WebP data URL up to 5 MB, a fan name, email, caption, and consent. Submissions are stored as `pending` and do not appear publicly. The admin dashboard's **Fan lookbook** tab can approve or reject them. Approved photos are returned by `GET /api/lookbook` and are added to the storefront lookbook automatically. The table and image storage are created when the service starts, so redeploy the API once after pulling these changes.

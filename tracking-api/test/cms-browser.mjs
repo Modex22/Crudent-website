@@ -12,6 +12,7 @@ import {mountCatalog} from '../catalog.mjs';
 import {exchangeRates} from '../exchange-rates.mjs';
 import {mountStudio} from '../studio.mjs';
 import {adminSessions} from '../admin-sessions.mjs';
+import {mountSubscribers} from '../subscribers.mjs';
 
 const db=new PGlite(),app=express();
 const publicDir=fileURLToPath(new URL('../public/',import.meta.url));
@@ -30,6 +31,7 @@ app.use('/admin/studio-assets',express.static(join(publicDir,'studio')));
 app.use('/admin/ace',express.static(fileURLToPath(new URL('../node_modules/ace-builds/src-min-noconflict/',import.meta.url))));
 const storefront='https://store.example.test';
 mountCatalog(app,db,auth,storefront);
+mountSubscribers(app,db,auth,(_req,_res,next)=>next());
 let rateRequests=0;
 app.get('/api/rates',exchangeRates(db,async()=>{
   rateRequests++;
@@ -66,17 +68,66 @@ try {
   const localConfig=(await readFile(new URL('../../js/config.js',import.meta.url),'utf8')).replaceAll('https://tracking-api-production-c89e57af.up.railway.app',base);
   const routeStore=async route=>{
     const url=new URL(route.request().url());
+    if(url.origin===base && route.request().method()==='OPTIONS')return route.fulfill({status:204,headers:{'access-control-allow-origin':storefront,'access-control-allow-methods':'GET, POST, OPTIONS','access-control-allow-headers':'content-type'}});
     if(url.pathname==='/js/config.js')return route.fulfill({contentType:'text/javascript',body:localConfig});
     if(url.origin===base && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/admin/')){
       const response=await route.fetch();
       return route.fulfill({response,headers:{...response.headers(),'access-control-allow-origin':'*'}});
     }
     if(url.origin===base)return route.continue();
-    if(url.origin!==storefront||route.request().resourceType()==='media')return route.abort();
+    if(url.origin!==storefront||(route.request().resourceType()==='media'&&!url.pathname.endsWith('/aux-man.mp3')))return route.abort();
     const response=await route.fetch({url:base+url.pathname+url.search});
     return route.fulfill({response});
   };
   await page.route('**/*',routeStore);
+  await page.getByRole('button',{name:'Music',exact:true}).click();
+  const songs=page.getByLabel('Storefront song');
+  await songs.waitFor();
+  assert.equal(await songs.inputValue(),'aux-man');
+  assert.ok(await songs.getByRole('option',{name:'gxthestallion - TRAPJUMP'}).count());
+  await songs.selectOption('trapjump');
+  await page.getByRole('button',{name:'Save song'}).click();
+  await page.getByText('Storefront song saved: gxthestallion - TRAPJUMP.').waitFor();
+  const musicPage=await browser.newPage();
+  await musicPage.route('**/*',routeStore);
+  await musicPage.goto(storefront+'/index.html',{waitUntil:'domcontentloaded'});
+  await musicPage.locator('#bgm').evaluate(el=>el.getAttribute('src')&&el.getAttribute('src').includes('TRAPJUMP')?Promise.resolve():new Promise(resolve=>{const observer=new MutationObserver(()=>{if(el.getAttribute('src').includes('TRAPJUMP')){observer.disconnect();resolve();}});observer.observe(el,{attributes:true,attributeFilter:['src']});}));
+  assert.equal(await musicPage.locator('.np-t').textContent(),'TRAPJUMP');
+  await musicPage.locator('.hdr-nav a').filter({hasText:'Shop all'}).click();
+  await musicPage.locator('body[data-view="collection"]').waitFor();
+  assert.ok((await musicPage.locator('#bgm').getAttribute('src')).includes('TRAPJUMP'));
+  await musicPage.close();
+  await page.getByLabel('Upload audio').setInputFiles(fileURLToPath(new URL('../../media/Osime, Luwa.Mp4 - AUX MAN.m4a',import.meta.url)));
+  await page.getByText(/1 audio file uploaded/).waitFor();
+  await songs.getByRole('option',{name:'Osime, Luwa.Mp4 - AUX MAN.m4a'}).waitFor({state:'attached'});
+  const uploaded=await songs.getByRole('option',{name:'Osime, Luwa.Mp4 - AUX MAN.m4a'}).getAttribute('value');
+  await songs.selectOption(uploaded);
+  await page.getByRole('button',{name:'Save song'}).click();
+  await page.getByText('Storefront song saved: Osime, Luwa.Mp4 - AUX MAN.m4a.').waitFor();
+  assert.equal((await (await fetch(base+'/api/music')).json()).id,uploaded);
+  const audio=await fetch(base+'/api/media/'+uploaded,{headers:{Range:'bytes=0-31'}});
+  assert.equal(audio.status,206);
+  assert.equal((await audio.arrayBuffer()).byteLength,32);
+  await songs.selectOption('aux-man');
+  await page.getByRole('button',{name:'Save song'}).click();
+  await page.getByText('Storefront song saved: Osime, Luwa - AUX MAN.').waitFor();
+  const auxPage=await browser.newPage();
+  await auxPage.setViewportSize({width:390,height:844});
+  await auxPage.route('**/*',routeStore);
+  await auxPage.route('**/api/music',route=>route.fulfill({status:503,headers:{'access-control-allow-origin':'*'},contentType:'application/json',body:'{}'}));
+  await auxPage.goto(storefront+'/index.html',{waitUntil:'domcontentloaded'});
+  const audioPlayer=auxPage.locator('#bgm');
+  await audioPlayer.evaluate(el=>el.readyState>=1?Promise.resolve():new Promise((resolve,reject)=>{el.addEventListener('loadedmetadata',resolve,{once:true});el.addEventListener('error',()=>reject(new Error(el.error?.message)),{once:true});}));
+  await audioPlayer.evaluate(el=>el.pause());
+  await auxPage.locator('[data-menu="open"]').click();
+  if(await audioPlayer.evaluate(el=>el.paused))await auxPage.locator('#music').click();
+  await auxPage.waitForFunction(()=>{const el=document.getElementById('bgm');return !el.paused&&el.currentTime>0.2;},null,{timeout:10000});
+  assert.equal(await auxPage.locator('.np-t').textContent(),'AUX MAN');
+  assert.ok((await audioPlayer.evaluate(el=>el.duration))>140);
+  assert.equal(await audioPlayer.evaluate(el=>el.error),null);
+  await auxPage.close();
+  await page.getByRole('button',{name:'Media',exact:true}).click();
+  await page.getByText('Music / Osime, Luwa.Mp4 - AUX MAN.m4a',{exact:true}).waitFor();
   const editor=page.locator('.ve'),preview=page.frameLocator('.ve iframe');
   const openEditor=async()=>{
     await page.locator('[data-studio="Editor"]').click();
@@ -120,6 +171,17 @@ try {
   await customer.setViewportSize({width:390,height:844});
   await customer.goto(storefront+'/index.html',{waitUntil:'domcontentloaded'});
   await customer.locator('.hero-cta').filter({hasText:'Shop the drop'}).waitFor({timeout:9000});
+  await customer.locator('#footerNews [name="email"]').fill('Subscriber@Example.test');
+  await customer.locator('#footerNews button').click();
+  await customer.locator('#footerNews .form-msg').filter({hasText:'Your email has been saved.'}).waitFor();
+  assert.equal((await db.query('SELECT email FROM newsletter_subscribers')).rows[0].email,'subscriber@example.test');
+  await customer.locator('#footerNews button').filter({hasText:/sign up/i}).waitFor();
+  await customer.locator('#footerNews [name="email"]').fill('subscriber@example.test');
+  const duplicateSignup=customer.waitForResponse(response=>response.url()===base+'/api/newsletter/subscribe'&&response.request().method()==='POST');
+  await customer.locator('#footerNews button').click();
+  assert.equal((await duplicateSignup).status(),200);
+  await customer.locator('#footerNews .form-msg.ok').waitFor();
+  assert.equal((await db.query('SELECT count(*)::int AS count FROM newsletter_subscribers')).rows[0].count,1);
   await customer.close();
   const putDesign=content=>request('/api/admin/studio/design',{method:'PUT',body:JSON.stringify({action:'publish',version:0,content})});
   assert.equal((await putDesign(await live())).status,409);
@@ -145,6 +207,20 @@ try {
   await editor.getByLabel('Exit editor').click();
   await page.locator('#studioBody .metrics').waitFor();
   assert.ok(!requests.includes('/api/admin/studio/repo'));
+  await page.getByRole('button',{name:'Subscribers',exact:true}).click();
+  await page.locator('.subscriber-card strong').filter({hasText:'subscriber@example.test'}).waitFor();
+  await page.getByLabel('Search email').fill('missing');
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.getByText('No subscribers found.',{exact:true}).waitFor();
+  await page.getByLabel('Search email').fill('SUBSCRIBER');
+  await page.getByRole('button',{name:'Search',exact:true}).click();
+  await page.locator('.subscriber-card').waitFor();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByRole('button',{name:'Unsubscribe',exact:true}).click();
+  await page.locator('.subscriber-card p').filter({hasText:'Unsubscribed'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Previous',exact:true}).isDisabled(),true);
+  assert.equal(await page.getByRole('button',{name:'Next',exact:true}).isDisabled(),true);
+  await page.screenshot({path:join(artifacts,'subscribers-mobile.png')});
   await page.locator('#trackingTab').click();
   await page.locator('#recordCount').filter({hasText:'0 tracking records'}).waitFor();
   assert.equal(requests.filter(url=>url==='/api/admin/tracking').length,1);
@@ -159,10 +235,11 @@ try {
   assert.ok(await page.evaluate(()=>document.fonts.check('16px Anton')));
   for(const width of [375,390,768,1440]){
     await page.setViewportSize({width,height:900});
-    for(const tab of ['Overview','Analytics','Products','Tracking','Fan lookbook','Media','Settings']){
+    for(const tab of ['Overview','Analytics','Subscribers','Products','Tracking','Fan lookbook','Media','Settings']){
       await page.getByRole('button',{name:tab,exact:true}).click();
       if(tab==='Products')await page.locator('#productList .record-button').first().click();
       if(tab==='Analytics')await page.locator('.sales-chart').waitFor();
+      if(tab==='Subscribers')await page.locator('.subscriber-card').waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),width+'px overflow on '+tab);
     }
     await page.getByRole('button',{name:'Analytics',exact:true}).click();await page.locator('.sales-chart').waitFor();

@@ -1,3 +1,13 @@
+CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+  id BIGSERIAL PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE CHECK (email=lower(email) AND length(email)<=254),
+  source_page TEXT NOT NULL DEFAULT '',
+  consent_text TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  unsubscribed_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS newsletter_subscribers_created ON newsletter_subscribers(created_at DESC,id DESC);
+
 CREATE TABLE IF NOT EXISTS studio_design (
   id integer PRIMARY KEY CHECK (id=1),
   draft jsonb,
@@ -120,6 +130,8 @@ CREATE INDEX IF NOT EXISTS checkout_orders_email_time ON checkout_orders(email, 
 
 CREATE TABLE IF NOT EXISTS studio_pushes (sha text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now());
 CREATE TABLE IF NOT EXISTS studio_settings (id integer PRIMARY KEY CHECK(id=1), value jsonb NOT NULL, version integer NOT NULL);
+CREATE TABLE IF NOT EXISTS studio_music (id integer PRIMARY KEY CHECK(id=1), selected text NOT NULL);
+INSERT INTO studio_music(id,selected) VALUES(1,'aux-man') ON CONFLICT DO NOTHING;
 CREATE TABLE IF NOT EXISTS storefront_rates (
   id integer PRIMARY KEY CHECK (id = 1),
   snapshot jsonb NOT NULL

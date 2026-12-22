@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="images/crudent-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=Michroma&family=Saira:wght@600&family=Anton&family=Teko:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="css/theme.css?v=20261220-gallery">
+<link rel="stylesheet" href="css/theme.css?v=20261222-photo-controls">
 <script>(function(h){h.classList.add("h8-wait");setTimeout(function(){h.classList.remove("h8-wait")},8000)})(document.documentElement)</script><style>html.h8-wait{background:#050505}html.h8-wait body{opacity:0!important}</style>
 <link rel="preload" as="script" href="api/products.js?v=20261217-product-cutouts"><link rel="preload" as="script" href="js/lock.js">
 <script>document.documentElement.classList.add("js");setTimeout(function(){var h=document.documentElement;h.classList.contains("rv-on")||h.classList.add("rv-fail")},6000)</script>
@@ -57,14 +57,14 @@
 <button type="button" class="music" id="music" aria-pressed="false" aria-label="Turn music on" title="Music" hidden>
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17.5V5.5l10-2v12"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/><path class="slash" d="M4 4l16 16"/></svg>
 </button>
-<div class="np" id="np" aria-live="polite"><span class="np-l">Now playing</span><span class="np-t">TRAPJUMP</span></div></div>
+<div class="np" id="np" aria-live="polite"><span class="np-l">Now playing</span><span class="np-t">AUX MAN</span></div></div>
     </div>
   <div class="menu-tools">
     <div class="menu-region"><div class="cur-wrap menu-currency"><label class="sr" for="menuCurSel">Currency</label><select id="menuCurSel"><option value="NGN">NGN &#8358;</option><option value="USD">USD $</option><option value="GBP">GBP &#163;</option><option value="EUR">EUR &#8364;</option><option value="CAD">CAD $</option><option value="GHS">GHS &#8373;</option></select></div></div>
     <nav class="menu-socials" aria-label="Social media">
-      <a href="https://x.com/" target="_blank" rel="noopener" aria-label="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 16M19 4L5 20M4 4h4l12 16h-4z"/></svg></a>
-      <a href="https://www.instagram.com/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.7" r=".8" fill="currentColor" stroke="none"/></svg></a>
-      <a href="https://www.tiktok.com/" target="_blank" rel="noopener" aria-label="TikTok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.3a4.4 4.4 0 1 1-3.4-4.3M14 3c.5 3.1 2.4 4.9 5.5 5.2"/></svg></a>
+      <a href="https://x.com/crud3nt" target="_blank" rel="noopener" aria-label="X"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 16M19 4L5 20M4 4h4l12 16h-4z"/></svg></a>
+      <a href="https://www.instagram.com/crud3nt/" target="_blank" rel="noopener" aria-label="Instagram"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="4.5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.7" r=".8" fill="currentColor" stroke="none"/></svg></a>
+      <a href="https://www.tiktok.com/@crud3nt" target="_blank" rel="noopener" aria-label="TikTok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3v11.3a4.4 4.4 0 1 1-3.4-4.3M14 3c.5 3.1 2.4 4.9 5.5 5.2"/></svg></a>
     </nav>
   </div>
 
@@ -100,7 +100,14 @@
     <label>Your name<input name="name" maxlength="80" autocomplete="name" required></label>
     <label>Email<input name="email" type="email" maxlength="254" autocomplete="email" required></label>
     <label>Caption <span>(optional)</span><input name="caption" maxlength="240" placeholder="Tell us about the look"></label>
-    <label class="look-submit-file">Photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+    <label class="look-submit-file">Photo
+      <span class="look-photo-picker">
+        <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Photo" aria-describedby="lookPhotoName lookPhotoHelp" required>
+        <span class="look-photo-action"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg><span id="lookPhotoAction">Choose photo</span></span>
+        <span class="look-photo-name" id="lookPhotoName" aria-live="polite">No photo selected</span>
+      </span>
+      <span class="look-photo-help" id="lookPhotoHelp">JPG, PNG or WebP · Up to 5 MB</span>
+    </label>
     <label class="look-submit-consent"><input name="consent" type="checkbox" required><span>I own this photo and give Crudent permission to feature it.</span></label>
     <button class="look-submit-button" type="submit">Submit photo</button>
     <p id="lookSubmitMessage" class="look-submit-message" role="status" aria-live="polite"></p>
@@ -109,7 +116,7 @@
 <footer class="site-foot">
 <div class="foot-brand-wrap"><a href="index.html" aria-label="Crudent home"><img class="foot-brand" src="images/crudent-transparent.svg" alt="Crudent"></a></div>
 <div class="foot-news gutter">
-  <h2>stay in the loop</h2>
+  <h2>Get saved</h2>
   <form id="footerNews" class="js-ajax-form" data-kind="news" action="#" method="post">
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     <div class="news-field">
@@ -123,13 +130,13 @@
   <div class="cur-wrap"><label class="sr" for="curSel">Currency</label>
     <select id="curSel"><option value="NGN">NGN ₦</option><option value="USD">USD $</option><option value="GBP">GBP £</option><option value="EUR">EUR €</option><option value="CAD">CAD $</option><option value="GHS">GHS ₵</option></select>
     <span class="cur-note" id="curNote" hidden></span></div>
-  <span class="foot-section-label">Information</span><span class="foot-links"><a class="foot-contact" href="contact.html">Contact us</a><a class="foot-contact" href="track.html">Track your order</a><a class="foot-contact" data-h8-contact="instagram" href="https://instagram.com/" target="_blank" rel="noopener" hidden>Instagram</a><a class="foot-contact" data-h8-contact="tiktok" href="https://www.tiktok.com/" target="_blank" rel="noopener" hidden>TikTok</a><a class="foot-contact" data-h8-contact="whatsapp" href="https://wa.me/" target="_blank" rel="noopener" hidden>WhatsApp</a><a class="foot-contact" data-h8-contact="email" href="mailto:" hidden>Email</a></span>
+  <span class="foot-section-label">Information</span><span class="foot-links"><a class="foot-contact" href="contact.html">Contact us</a><a class="foot-contact" href="track.html">Track your order</a><a class="foot-contact" data-h8-contact="instagram" href="https://www.instagram.com/crud3nt/" target="_blank" rel="noopener" hidden>Instagram</a><a class="foot-contact" data-h8-contact="tiktok" href="https://www.tiktok.com/@crud3nt" target="_blank" rel="noopener" hidden>TikTok</a><a class="foot-contact" data-h8-contact="whatsapp" href="https://wa.me/" target="_blank" rel="noopener" hidden>WhatsApp</a><a class="foot-contact" data-h8-contact="email" href="mailto:" hidden>Email</a></span>
   <span class="foot-note">&copy; <span id="yr">2027</span> Crudent</span>
 </div>
 <div class="foot-credit gutter"><div class="foot-credit-in">
   <a class="choja-tag modex-credit" href="https://modexart.com" target="_blank" rel="noopener noreferrer" aria-label="Visit Modex"><span class="modex-label">powered by</span><img class="modex-logo" src="images/modex.svg" alt="Modex"></a>
 </div></div></footer>
-<audio id="bgm" src="media/gxthestallion%20-%20TRAPJUMP.mp3" autoplay loop preload="auto"></audio>
+<audio id="bgm" src="media/aux-man.mp3" autoplay loop preload="auto"></audio>
 
 <div class="cur-logo" id="curLogo" aria-hidden="true"><img src="images/crisp-white-c-logo.svg" alt=""><span class="cur-notes" aria-hidden="true"></span></div>
 <script>document.getElementById("yr").textContent="2027"</script>
@@ -139,8 +146,8 @@
 <script src="js/settings.js" defer></script>
 <script src="js/extras.js" defer></script>
 <script src="js/customize.js" defer></script>
-<script src="js/theme.js?v=20261220-rates" defer></script>
-<script src="js/lookbook-submit.js?v=20261218-lookbook-cache" defer></script>
+<script src="js/theme.js?v=20261222-music" defer></script>
+<script src="js/lookbook-submit.js?v=20261222-photo-controls" defer></script>
 
 
 

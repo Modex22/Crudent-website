@@ -5,6 +5,17 @@
   const message = document.getElementById('lookSubmitMessage');
   if (!form || !grid) return;
 
+  const photoName = document.getElementById('lookPhotoName');
+  const photoAction = document.getElementById('lookPhotoAction');
+  function updatePhotoChoice() {
+    const file = form.elements.photo.files?.[0];
+    if (photoName) photoName.textContent = file ? file.name : 'No photo selected';
+    if (photoAction) photoAction.textContent = file ? 'Change photo' : 'Choose photo';
+  }
+  form.elements.photo.addEventListener('change', updatePhotoChoice);
+  form.addEventListener('reset', () => queueMicrotask(updatePhotoChoice));
+  updatePhotoChoice();
+
   const apiBase = String(window.CRUDENT_TRACKING_API_BASE || '').replace(/\/$/, '');
   const endpoint = path => apiBase + path;
   const setMessage = (text, kind = '') => {

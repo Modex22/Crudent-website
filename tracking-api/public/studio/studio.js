@@ -9,6 +9,45 @@ window.createStudio = function(api) {
   function reset(){generation++;dirty=false;editor?.destroy();editor=null;visualEditor?.destroy();visualEditor=null;body.replaceChildren();say('');}
   function date(d){return new Date(d).toLocaleString();}
   function money(n){return new Intl.NumberFormat('en-NG',{style:'currency',currency:'NGN'}).format(Number(n)/100);}
+  async function subscribers(n){
+    el('p','People who signed up for CRUDENT email updates. Sending campaigns is not enabled yet.');
+    const controls=el('form');controls.className='actions';
+    const search=field('Search email','',controls,'search');search.maxLength=254;
+    const submit=el('button','Search',controls);submit.className='button';submit.type='submit';
+    const summary=el('p');summary.setAttribute('role','status');
+    const list=el('div');list.className='subscriber-list';
+    const pagination=el('div');pagination.className='actions';
+    let page=1,query='',sequence=0;
+    const previous=el('button','Previous',pagination);previous.type='button';previous.className='button';
+    const position=el('span','',pagination);
+    const next=el('button','Next',pagination);next.type='button';next.className='button';
+    async function load(){
+      const request=++sequence;list.replaceChildren();summary.textContent='Loading subscribers…';
+      previous.disabled=next.disabled=true;
+      try{
+        const d=await api('/api/admin/subscribers?'+new URLSearchParams({q:query,page}));
+        if(n!==generation||request!==sequence)return;
+        summary.textContent=d.total+' total · '+d.subscribed+' subscribed · '+d.matching+' matching';
+        if(!d.subscribers.length)el('p','No subscribers found.',list);
+        for(const subscriber of d.subscribers){
+          const row=el('article',null,list);row.className='subscriber-card';
+          el('strong',subscriber.email,row);
+          el('p','Signed up '+date(subscriber.created_at)+(subscriber.source_page?' · '+subscriber.source_page:''),row);
+          el('p',subscriber.unsubscribed_at?'Unsubscribed · '+date(subscriber.unsubscribed_at):'Subscribed',row);
+          if(!subscriber.unsubscribed_at)action('Unsubscribe',async()=>{
+            if(!confirm('Unsubscribe '+subscriber.email+' from email updates?'))return;
+            await api('/api/admin/subscribers/'+subscriber.id+'/unsubscribe',{method:'POST',body:'{}'});
+            if(n===generation)await load();
+          },row);
+        }
+        position.textContent='Page '+page+' of '+Math.max(1,Math.ceil(d.matching/d.pageSize));
+        previous.disabled=page<=1;next.disabled=page*d.pageSize>=d.matching;
+      }catch(error){if(n===generation&&request===sequence){summary.textContent=error.message;position.textContent='';}}
+    }
+    previous.onclick=()=>{page--;return load();};next.onclick=()=>{page++;return load();};
+    controls.onsubmit=e=>{e.preventDefault();query=search.value.trim();page=1;load();};
+    await load();
+  }
   async function home(n){
     const d=await api(root+'/overview');if(n!==generation)return;origin=d.origin;
     const metrics=el('dl');metrics.className='metrics';
@@ -92,14 +131,55 @@ window.createStudio = function(api) {
     const footer=field('Delivery email footer',s.emailFooter,form);form.oninput=()=>{dirty=true;};
     action('Save store settings',async()=>{const data={...s,shipping:s.shipping.map((r,i)=>({...r,kobo:Math.round(Number(rates[i].value)*100)})),serviceFee:Math.round(Number(fee.value)*100),channels:[['card','bank_transfer'],['card'],['bank_transfer']][channels.selectedIndex],maintenance:!!maintenance.selectedIndex,emailFooter:footer.value};s=await api(root+'/settings',{method:'PUT',body:JSON.stringify(data)});dirty=false;say('Settings saved.');});
   }
+  async function music(n){
+    let data=await api(root+'/music');if(n!==generation)return;
+    el('p','Choose the song that plays across the storefront. Uploaded audio appears here and in Media.');
+    const picker=el('label','Storefront song'),songs=el('select',null,picker);songs.id='musicSong';
+    const preview=el('audio');preview.controls=true;preview.preload='none';preview.className='music-preview';
+    const label=track=>track.artist?track.artist+' - '+track.title:track.title;
+    function fill(){
+      songs.replaceChildren();
+      for(const track of data.options)songs.add(new Option(label(track),track.id));
+      if(data.options.some(track=>track.id===data.selected))songs.value=data.selected;
+      draw();
+    }
+    function draw(){
+      const track=data.options.find(track=>track.id===songs.value);
+      if(!track){preview.hidden=true;return;}
+      preview.hidden=false;preview.pause();
+      preview.src=track.url.startsWith('media/')&&origin?new URL(track.url,origin).href:track.url;
+    }
+    songs.onchange=()=>{dirty=true;draw();};fill();
+    action('Save song',async()=>{
+      const saved=await api(root+'/music',{method:'PUT',body:JSON.stringify({id:songs.value})});
+      data.selected=saved.id;dirty=false;say('Storefront song saved: '+label(saved)+'.');
+    });
+    const upload=field('Upload audio','',body,'file');upload.multiple=true;upload.accept='audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/ogg,audio/aac,.mp3,.m4a,.wav,.ogg,.aac';
+    el('p','MP3, M4A, WAV, OGG or AAC; up to 20 MB each. Uploads are saved immediately and can be selected above.');
+    upload.onchange=async()=>{
+      upload.disabled=true;
+      try{
+        let count=0;
+        for(const file of upload.files){
+          const type=file.type||({mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',aac:'audio/aac'})[file.name.split('.').pop().toLowerCase()]||'application/octet-stream';
+          await api(root+'/media?'+new URLSearchParams({folder:'Music',name:file.name}),{method:'POST',headers:{'Content-Type':type},body:file});count++;
+          if(n!==generation)return;
+          const previous=songs.value;data=await api(root+'/music');data.selected=previous;fill();
+        }
+        if(n===generation){say(count+' audio file'+(count===1?'':'s')+' uploaded. Select a song and save to play it.');upload.value='';}
+      }catch(error){if(n===generation)say(error.message);}
+      finally{upload.disabled=false;}
+    };
+  }
   async function media(n){
-    const folder=field('Folder','Library'),search=field('Search library',''),upload=field('Upload images or MP4','',body,'file');upload.multiple=true;upload.accept='image/jpeg,image/png,image/webp,video/mp4';
+    const folder=field('Folder','Library'),search=field('Search library',''),upload=field('Upload images, MP4 or audio','',body,'file');upload.multiple=true;upload.accept='image/jpeg,image/png,image/webp,video/mp4,audio/mpeg,audio/mp4,audio/x-m4a,audio/wav,audio/ogg,audio/aac,.mp3,.m4a,.wav,.ogg,.aac';
     const list=el('div');list.className='media-grid';let rows=[];
-    function draw(){list.replaceChildren();for(const r of rows.filter(r=>(r.folder+' '+r.name).toLowerCase().includes(search.value.toLowerCase()))){const card=el('article',null,list),asset=el(r.mime==='video/mp4'?'video':'img',null,card);asset.src=r.url;asset.controls=true;asset.loading='lazy';el('p',r.folder+' / '+r.name,card);action('Copy URL',()=>navigator.clipboard.writeText(new URL(r.url,location.origin).href),card);}}
+    function draw(){list.replaceChildren();for(const r of rows.filter(r=>(r.folder+' '+r.name).toLowerCase().includes(search.value.toLowerCase()))){const card=el('article',null,list),asset=el(r.mime.startsWith('audio/')?'audio':r.mime==='video/mp4'?'video':'img',null,card);asset.src=r.url;asset.controls=true;asset.loading='lazy';el('p',r.folder+' / '+r.name,card);action('Copy URL',()=>navigator.clipboard.writeText(new URL(r.url,location.origin).href),card);}}
     async function refresh(){rows=await api(root+'/media');if(n===generation)draw();}
     async function add(files){for(const file of files){let blob=file;
       if(file.type.startsWith('image/') && file.size>512000){const bitmap=await createImageBitmap(file);const c=document.createElement('canvas'),scale=Math.min(1,2000/Math.max(bitmap.width,bitmap.height));c.width=bitmap.width*scale;c.height=bitmap.height*scale;c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();const smaller=await new Promise(resolve=>c.toBlob(resolve,'image/webp',.86));if(smaller&&smaller.size<file.size)blob=smaller;}
-      await api(root+'/media?'+new URLSearchParams({folder:folder.value,name:file.name}),{method:'POST',headers:{'Content-Type':blob.type},body:blob});
+      const type=blob.type||({mp3:'audio/mpeg',m4a:'audio/mp4',wav:'audio/wav',ogg:'audio/ogg',aac:'audio/aac'})[file.name.split('.').pop().toLowerCase()]||'application/octet-stream';
+      await api(root+'/media?'+new URLSearchParams({folder:folder.value,name:file.name}),{method:'POST',headers:{'Content-Type':type},body:blob});
     }await refresh();say('Uploads saved.');}
     upload.onchange=()=>add(upload.files).catch(e=>say(e.message));list.ondragover=e=>e.preventDefault();list.ondrop=e=>{e.preventDefault();add(e.dataTransfer.files).catch(err=>say(err.message));};search.oninput=draw;await refresh();
   }
@@ -166,7 +246,7 @@ window.createStudio = function(api) {
   async function open(name){reset();const n=generation;$('studioTitle').textContent=name;
     for(const id of ['trackingWorkspace','productsWorkspace','lookbookWorkspace'])$(id).hidden=true;$('studioWorkspace').hidden=false;
     nav.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.studio===name)));
-    try{await ({Overview:home,Analytics:analytics,Orders:orders,Settings:settings,Media:media,Editor:visual,Code:workspace})[name](n);}catch(e){if(n===generation)say(e.message);}
+    try{await ({Overview:home,Analytics:analytics,Subscribers:subscribers,Orders:orders,Settings:settings,Media:media,Music:music,Editor:visual,Code:workspace})[name](n);}catch(e){if(n===generation)say(e.message);}
   }
   nav.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
     if(dirty&&!confirm('Leave this workspace and discard unsaved changes?')){e.stopImmediatePropagation();return;}

@@ -14,6 +14,7 @@ import { mountCatalog, setupCatalog } from './catalog.mjs';
 import { publicFeed } from './public-feed.mjs';
 import { exchangeRates } from './exchange-rates.mjs';
 import {adminSessions,missingEmailSettings} from './admin-sessions.mjs';
+import {mountSubscribers} from './subscribers.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -316,7 +317,7 @@ async function start() {
     const origin = req.get('origin');
     const allowed = (process.env.CORS_ORIGINS || '').split(',').map(x => x.trim()).filter(Boolean);
     const serviceOrigin=(process.env.SERVICE_ORIGIN||'').replace(/\/$/,'') || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : '');
-    const publicCatalogRead = req.method === 'GET' && (req.path === '/api/catalog/products' || req.path === '/api/lookbook' || req.path === '/api/config' || req.path === '/api/verify' || /^\/api\/catalog\/images\/[\da-f-]+$/i.test(req.path));
+    const publicCatalogRead = (req.method === 'GET' || req.method === 'HEAD') && (req.path === '/api/catalog/products' || req.path === '/api/lookbook' || req.path === '/api/config' || req.path === '/api/music' || req.path === '/api/verify' || /^\/api\/catalog\/images\/[\da-f-]+$/i.test(req.path) || /^\/api\/media\/[\da-f-]+$/i.test(req.path));
     if (publicCatalogRead || (req.method === 'GET' && ['/api/storefront','/api/rates'].includes(req.path))) {
       res.setHeader('Access-Control-Allow-Origin', '*');
     } else if (origin && (allowed.includes(origin) || origin === APP_URL || origin === serviceOrigin)) {
@@ -370,6 +371,7 @@ async function start() {
     } catch (e) { next(e); }
   });
   app.use(express.json({ limit: '8mb' }));
+  mountSubscribers(app, pool, publicAdmin, (req,res,next)=>rateLimit(req,res,next,'newsletter',10,60));
   mountCatalog(app, pool, publicAdmin, APP_URL);
   app.get('/api/rates', exchangeRates(pool));
   const limitStudio=(req,res,next)=>rateLimit(req,res,next,'studio',30,60);

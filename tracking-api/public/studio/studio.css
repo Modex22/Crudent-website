@@ -41,6 +41,7 @@ iframe{width:100%;max-width:100%;min-height:520px;border:1px solid var(--studio-
 .media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:14px}
 .media-grid article{border:1px solid var(--studio-line);padding:10px;overflow:hidden;border-radius:10px}
 .media-grid img,.media-grid video{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#090909}
+.media-grid audio,.music-preview{display:block;width:100%;max-width:420px;min-width:0}
 details{border:1px solid var(--studio-line);padding:14px;background:var(--studio-panel);border-radius:8px;min-width:0;overflow-wrap:anywhere}
 details+details{margin-top:10px}
 summary{cursor:pointer;min-height:26px;line-height:1.5}
@@ -81,4 +82,7 @@ td:not(:first-child),th:not(:first-child){text-align:right}
  .product-actions .button{flex:1 1 120px}.detail-panel{padding:15px}.empty-state{padding:48px 10px}
  .code-host{height:420px}.login-card{margin-top:8vh}
 }
+.subscriber-list{display:grid;gap:12px;margin:18px 0}
+.subscriber-card{min-width:0;padding:18px;border:1px solid var(--studio-line);border-radius:8px;overflow-wrap:anywhere}
+.subscriber-card p{color:var(--studio-muted);margin:8px 0}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}

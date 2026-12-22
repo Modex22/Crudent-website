@@ -73,9 +73,12 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const bgm = $("#bgm"), musicBtn = $("#music"), musicDock = $("#musicDock");
 if (bgm && musicBtn && musicDock) {
 const MUSIC_VOLUME = 0.55;
+const musicTitle = $(".np-t", musicDock);
+if (musicTitle) musicTitle.title = musicTitle.textContent;
 /* The storefront requests playback on every page load. Browsers that block
    unmuted autoplay are handled by the first user gesture below. */
 let wantMusic = true;
+let fade = 0;
 bgm.autoplay = true;
 bgm.preload = "auto";
 try { bgm.load(); } catch (e) {}
@@ -91,8 +94,9 @@ function paintMusic() {
   musicBtn.setAttribute("aria-label", on ? "Turn music off" : "Turn music on");
 }
 function fadeVolume(to, ms, done) {
-  const from = bgm.volume, t0 = performance.now();
+  const from = bgm.volume, t0 = performance.now(), id = ++fade;
   (function step(t) {
+    if (id !== fade) return;
     const k = Math.min(1, (t - t0) / ms);
     try { bgm.volume = from + (to - from) * k; } catch (e) {}
     if (k < 1) requestAnimationFrame(step); else if (done) done();
@@ -100,10 +104,12 @@ function fadeVolume(to, ms, done) {
 }
 function startMusic() {
   if (window.H8_LOCKED) return Promise.resolve(false);   /* the closed screen has its own sound button (assets/lock.js) */
+  if (parent !== window && new URLSearchParams(location.search).has("studio")) return Promise.resolve(false);
+  ++fade;
   try { bgm.volume = 0; } catch (e) {}
   return bgm.play().then(() => { fadeVolume(MUSIC_VOLUME, 1400); paintMusic(); return true; }).catch(() => false);
 }
-function stopMusic() { fadeVolume(0, 450, () => { bgm.pause(); paintMusic(); }); }
+function stopMusic() { bgm.autoplay = false; fadeVolume(0, 450, () => { bgm.pause(); paintMusic(); }); }
 
 /* the button only appears once the track has loaded, so a missing file never shows a dead control */
 bgm.addEventListener("loadedmetadata", () => { musicBtn.hidden = false; paintMusic(); });
@@ -117,7 +123,7 @@ if (bgm.getAttribute("src")) musicBtn.hidden = false;
 
 musicBtn.addEventListener("click", () => {
   if (bgm.paused) {
-    wantMusic = true; startMusic();
+    wantMusic = true; bgm.autoplay = true; startMusic();
   } else {
     wantMusic = false; stopMusic();
   }
@@ -141,6 +147,31 @@ function beginMusic() {
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", beginMusic, { once: true });
 else beginMusic();
 
+const musicApi = window.CRUDENT_TRACKING_API_BASE || location.origin;
+function musicSource(track) {
+  if (typeof track.url !== "string" || !track.url) return null;
+  try {
+    const url = new URL(track.url, track.url.startsWith("/") ? musicApi : location.href);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url;
+  } catch (e) { return null; }
+}
+fetch(new URL("/api/music", musicApi), { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(4500) })
+  .then(response => response.ok ? response.json() : null)
+  .then(track => {
+    if (!track || typeof track.id !== "string" || typeof track.title !== "string") return;
+    const url = musicSource(track);
+    if (!url) return;
+    if (musicTitle) { musicTitle.textContent = track.title; musicTitle.title = track.title; }
+    if (new URL(bgm.src, location.href).href === url.href) return;
+    ++fade;
+    bgm.pause();
+    bgm.src = url.href;
+    bgm.autoplay = wantMusic;
+    bgm.load();
+    if (wantMusic) beginMusic();
+  }).catch(() => {}); /* The bundled song remains available when the API is offline. */
+
 /* pause when the tab is hidden, resume when it comes back */
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) { if (!bgm.paused) { bgm.dataset.resume = "1"; bgm.pause(); } }
@@ -151,12 +182,15 @@ document.addEventListener("visibilitychange", () => {
 
 /* ---- music keeps its place on full page loads (soft navigation below keeps it playing without any break) ---- */
 try {
-  const positionKey = "h8-pos:" + bgm.getAttribute("src");
-  const pos = +sessionStorage.getItem(positionKey) || 0;
-  const seek = () => { if (pos > 0 && pos < (bgm.duration || 1e9) - 1) bgm.currentTime = pos; };
-  if (bgm.readyState >= 1) seek(); else bgm.addEventListener("loadedmetadata", seek, { once: true });
+  const positionKey = () => "h8-pos:" + bgm.getAttribute("src");
+  const seek = () => {
+    const pos = +sessionStorage.getItem(positionKey()) || 0;
+    if (pos > 0 && pos < (bgm.duration || 1e9) - 1) bgm.currentTime = pos;
+  };
+  if (bgm.readyState >= 1) seek();
+  bgm.addEventListener("loadedmetadata", seek);
   let last = 0;
-  const save = () => { try { sessionStorage.setItem(positionKey, bgm.currentTime); } catch (e) {} };
+  const save = () => { try { if (bgm.currentTime > 0) sessionStorage.setItem(positionKey(), bgm.currentTime); } catch (e) {} };
   bgm.addEventListener("timeupdate", () => { if (Date.now() - last > 1000) { last = Date.now(); save(); } });
   addEventListener("pagehide", save);
 } catch (e) {}
@@ -1532,7 +1566,7 @@ function initSearchPage() {
 /* ---- checkout: the server prices the order again, then the shopper pays on Paystack (the functions in /api) ---- */
 async function apiJson(url, opt) {
   const checkoutApiBase = String(window.CRUDENT_TRACKING_API_BASE || '').replace(/\/$/, '');
-  const checkoutPath = /^\/api\/(?:config|checkout|verify|discount|courier|rates)(?:$|[?])/i.test(url);
+  const checkoutPath = /^\/api\/(?:config|checkout|verify|discount|courier|rates|newsletter\/subscribe)(?:$|[?])/i.test(url);
   const target = checkoutApiBase && checkoutPath ? checkoutApiBase + url : url;
   const r = await fetch(target, opt); let j = {};
   try { j = await r.json(); } catch (e) {}
@@ -1692,7 +1726,10 @@ function initCheckout() {
     const d = Object.fromEntries(new FormData(f));
     const body = { items: CART.map(l => ({ id: l.id, q: l.q })), shipping: coShip, courier: coCour ? coCour.token : undefined, discountCode: coDisc ? coDisc.code : "", customer: { name: [d.first, d.last].map(x => (x || "").trim()).filter(Boolean).join(" "), email: d.email, phone: d.phone, address: [d.address, d.apt].map(x => (x || "").trim()).filter(Boolean).join(", "), city: d.city, state: listed ? d.state : (d.region || ""), country: d.country, zip: d.zip || "", notes: d.notes } };
     f.dataset.busy = "1"; btn.disabled = true; lbl.textContent = "Taking you to Paystack"; msg.classList.remove("show", "ok", "err"); msg.textContent = "";
-    const optIn = (d.optEmail || d.optSms) ? apiJson("/api/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "newsletter", page: "checkout", email: d.optEmail ? String(d.email || "").trim() : "", phone: d.optSms ? String(d.phone || "").trim() : "" }) }).catch(() => {}) : null;
+    const optIn = Promise.all([
+      d.optEmail ? apiJson("/api/newsletter/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: d.email, consent: true, page: "checkout" }) }).catch(() => {}) : null,
+      d.optSms ? apiJson("/api/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "newsletter", page: "checkout", phone: String(d.phone || "").trim() }) }).catch(() => {}) : null
+    ]);
     try {
       const r = await apiJson("/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, body, { src: window.H8Src ? window.H8Src() : undefined })) });
       if (r.ok && r.j.url) { if (optIn) await Promise.race([optIn, wait(1500)]); location.href = r.j.url; return; }             /* the cart stays until the payment is confirmed */
@@ -1925,7 +1962,7 @@ function showPage(d, finalUrl, push, keepScroll) {
     const oldSubmitScript = document.querySelector('script[data-lookbook-submit-runtime]');
     if (oldSubmitScript) oldSubmitScript.remove();
     const submitScript = document.createElement("script");
-    submitScript.src = "js/lookbook-submit.js?v=20261218-lookbook-cache";
+    submitScript.src = "js/lookbook-submit.js?v=20261222-photo-controls";
     submitScript.defer = true;
     submitScript.dataset.lookbookSubmitRuntime = "true";
     document.body.appendChild(submitScript);
@@ -2016,7 +2053,13 @@ document.addEventListener("submit", e => {
   go("shop.html?q=" + encodeURIComponent(q), true);
 });
 
-/* ---- forms that send in the background: the sign-up and the contact page. Both are emailed to you by /api/contact ---- */
+/* ---- Newsletter signups are saved by the tracking service; contact messages use /api/contact. ---- */
+document.querySelectorAll('form.js-ajax-form[data-kind="news"]').forEach(form => {
+  const note = document.createElement('p');
+  note.className = 'newsletter-consent';
+  note.textContent = 'Sign up for CRUDENT email updates.';
+  form.append(note);
+});
 document.addEventListener("submit", async e => {
   const f = e.target; if (!f.matches || !f.matches("form.js-ajax-form")) return;
   e.preventDefault();
@@ -2025,15 +2068,15 @@ document.addEventListener("submit", async e => {
   const say = (t, ok) => { msg.textContent = t; msg.classList.toggle("ok", ok); msg.classList.toggle("err", !ok); msg.classList.remove("show"); void msg.offsetWidth; msg.classList.add("show"); };
   const contact = f.dataset.kind === "contact", d = Object.fromEntries(new FormData(f));
   const done = () => {
-    say(contact ? "Thanks. We got your message and will reply by email. Check your spam or junk folder too, in case our reply lands there." : "You’re on the list. If our emails ever land in spam, mark them “Not spam”.", true);
+    say(contact ? "Thanks. We got your message and will reply by email. Check your spam or junk folder too, in case our reply lands there." : "Thanks for signing up. Your email has been saved.", true);
     f.classList.add("is-done");
     $$("input:not([type=hidden]), textarea", f).forEach(x => { x.value = ""; });
     lbl.textContent = "Sent"; setTimeout(() => { lbl.textContent = old; btn.disabled = false; f.classList.remove("is-done"); }, 2400);
   };
   f.dataset.busy = "1"; btn.disabled = true; lbl.textContent = "Sending";
   try {
-    const r = await apiJson("/api/contact", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, d, { kind: contact ? "contact" : "newsletter", page: location.pathname })) });
-    if (!r.ok) throw new Error(r.j && r.j.error || "");
+    const r = await apiJson(contact ? "/api/contact" : "/api/newsletter/subscribe", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.assign({}, d, { kind: contact ? "contact" : "newsletter", page: location.pathname, ...(!contact ? { consent: true } : {}) })) });
+    if (!r.ok || (!contact && r.j.ok !== true)) throw new Error(r.j && r.j.error || "We couldn’t save your email. Please try again.");
     done();
   } catch (err) { say(err && err.message ? err.message : "That didn’t go through. Try again in a moment.", false); lbl.textContent = old; btn.disabled = false; }
   delete f.dataset.busy;

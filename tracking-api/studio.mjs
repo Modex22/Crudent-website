@@ -3,6 +3,7 @@ import {randomUUID,createHash} from 'node:crypto';
 import {gitState} from './studio-git.mjs';
 import {mountVisual} from './visual.mjs';
 import {mountAnalytics} from './analytics.mjs';
+import {audioType,mountMusic,musicTypes,saveAudio,serveMedia} from './music.mjs';
 const invalid=message=>Object.assign(new Error(message),{status:400});
 export async function storeSettings(pool,defaults){
   const {rows:[row]}=await pool.query('SELECT value,version FROM studio_settings WHERE id=1');
@@ -24,6 +25,7 @@ export async function storeSettings(pool,defaults){
 export function mountStudio(app,pool,auth,defaults,origin,limit){
   mountVisual(app,pool,auth,origin);
   mountAnalytics(app,pool,auth);
+  mountMusic(app,pool,auth);
   const root='/api/admin/studio';
   app.get(root+'/overview',auth,async(req,res)=>{
     const {rows:[stats]}=await pool.query(`SELECT
@@ -65,9 +67,14 @@ export function mountStudio(app,pool,auth,defaults,origin,limit){
     const {rows}=await pool.query(`SELECT id,name,folder,mime,coalesce('/api/catalog/images/'||image_id,'/api/media/'||id) AS url FROM studio_media ORDER BY created_at DESC`);
     res.json(rows);
   });
-  app.post(root+'/media',auth,limit,express.raw({type:['image/jpeg','image/png','image/webp','video/mp4'],limit:'20mb'}),async(req,res)=>{
-    const b=req.body,mime=req.get('content-type'),name=String(req.query.name||'Upload').slice(0,120),folder=String(req.query.folder||'Library').slice(0,80);
-    if(!Buffer.isBuffer(b)||b.length<16)throw invalid('Choose a JPG, PNG, WebP or MP4.');
+  app.post(root+'/media',auth,limit,express.raw({type:['image/jpeg','image/png','image/webp','video/mp4','application/octet-stream',...Object.keys(musicTypes)],limit:'20mb'}),async(req,res)=>{
+    const b=req.body,rawMime=req.get('content-type'),name=String(req.query.name||'Upload').slice(0,120),folder=String(req.query.folder||'Library').slice(0,80);
+    const mime=audioType(name,rawMime);
+    if(mime.startsWith('audio/')){
+      await saveAudio(pool,b,mime,name,folder);
+      return res.sendStatus(201);
+    }
+    if(!Buffer.isBuffer(b)||b.length<16)throw invalid('Choose a JPG, PNG, WebP, MP4 or audio file.');
     const signatures={'image/png':b.subarray(0,8).toString('hex')==='89504e470d0a1a0a','image/jpeg':b.subarray(0,3).toString('hex')==='ffd8ff','image/webp':b.toString('ascii',0,4)==='RIFF'&&b.toString('ascii',8,12)==='WEBP','video/mp4':b.toString('ascii',4,8)==='ftyp'};
     if(!signatures[mime]) throw invalid('File format does not match its contents.');
     let image=null;
@@ -83,6 +90,7 @@ export function mountStudio(app,pool,auth,defaults,origin,limit){
     if(!/^[\da-f-]{36}$/i.test(req.params.id))return res.sendStatus(404);
     const {rows:[file]}=await pool.query('SELECT mime,bytes FROM studio_media WHERE id=$1 AND bytes IS NOT NULL',[req.params.id]);
     if(!file)return res.sendStatus(404);
+    if(file.mime.startsWith('audio/'))return serveMedia(file,req,res);
     res.set('Cache-Control','public, max-age=31536000, immutable').type(file.mime).send(file.bytes);
   });
 }
